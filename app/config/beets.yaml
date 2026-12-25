@@ -21,16 +21,19 @@ plugins:
 
 match:
   strong_rec_thresh: 0.15
+  medium_rec_thresh: 0.25
+  preferred:
+    countries: [JP, US, GB]
+    media: [Digital Media, CD]
 
 fetchart:
   auto: yes
   minwidth: 500
-  maxwidth: 1500
+  maxwidth: 1800
   enforce_ratio: yes
   sources:
     - coverart
     - itunes
-    - deezer
     - albumart
 
 embedart:

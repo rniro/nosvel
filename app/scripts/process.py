@@ -133,6 +133,91 @@ def run_beets(work: Path, config: str, raw: Path) -> Path | None:
     return outs[0] if outs else None
 
 
+def read_meta(path: Path) -> dict:
+    out = {"title": "", "artist": "", "album": "", "date": "", "genre": "", "track": ""}
+    try:
+        from mutagen import File as MFile
+        audio = MFile(str(path), easy=True)
+        if audio is None:
+            audio = MFile(str(path))
+        if audio is None:
+            return out
+        for key, field in (("title", "title"), ("artist", "artist"), ("album", "album"), ("date", "date"), ("genre", "genre"), ("tracknumber", "track")):
+            v = audio.get(key)
+            if isinstance(v, list) and v:
+                out[field] = str(v[0]).strip()
+            elif v:
+                out[field] = str(v).strip()
+    except Exception:
+        pass
+    return out
+
+
+def _norm_match(value: str) -> str:
+    return re.sub(r"[^0-9a-zぁ-んァ-ヶ一-龠]+", "", (value or "").lower())
+
+
+def itunes_lookup(artist: str, title: str) -> dict:
+    if not artist or not title:
+        return {}
+    try:
+        import requests
+        from urllib.parse import urlencode
+        url = "https://itunes.apple.com/search?" + urlencode({
+            "term": f"{artist} {title}", "entity": "song", "limit": 5, "country": "JP",
+        })
+        res = requests.get(url, timeout=8, headers={"User-Agent": "Nosvel/1.0"})
+        if res.status_code != 200:
+            return {}
+        items = res.json().get("results", [])
+    except Exception:
+        return {}
+    nt, na = _norm_match(title), _norm_match(artist)
+    best = None
+    best_score = 0
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        t = _norm_match(str(item.get("trackName") or ""))
+        a = _norm_match(str(item.get("artistName") or ""))
+        if not t or not nt or (t != nt and nt not in t and t not in nt):
+            continue
+        score = 2 if t == nt else 1
+        if na and a and (na in a or a in na):
+            score += 2
+        elif na and a:
+            continue
+        if score > best_score:
+            best_score = score
+            best = item
+    if not best:
+        return {}
+    date = str(best.get("releaseDate") or "")[:10]
+    track = best.get("trackNumber")
+    art = str(best.get("artworkUrl100") or "")
+    if art:
+        art = art.replace("100x100bb", "600x600bb")
+    return {
+        "album": str(best.get("collectionName") or "").strip(),
+        "genre": str(best.get("primaryGenreName") or "").strip(),
+        "date": date if re.match(r"^\d{4}-\d{2}-\d{2}$", date) else "",
+        "track": str(track) if isinstance(track, int) and track > 0 else "",
+        "artwork": art,
+    }
+
+
+def download_art(url: str, dst: Path) -> bool:
+    try:
+        import requests
+        res = requests.get(url, timeout=10, headers={"User-Agent": "Nosvel/1.0"})
+        if res.status_code != 200 or len(res.content) < 128 or len(res.content) > 8 * 1024 * 1024:
+            return False
+        dst.write_bytes(res.content)
+        return True
+    except Exception:
+        return False
+
+
 def read_tags(path: Path):
     try:
         from mutagen import File as MFile
@@ -248,7 +333,7 @@ def lyrics_queries(derived: dict, title: str, artist: str, uploader: str = "") -
         if derived.get("uploader"):
             add(f"{derived['uploader']} {ctitle}")
     add(ctitle)
-    return queries[:1]
+    return queries[:3]
 
 
 def fetch_lyrics(lrc: Path, queries: list[str]) -> bool:
@@ -261,7 +346,7 @@ def fetch_lyrics(lrc: Path, queries: list[str]) -> bool:
         try:
             subprocess.run(["syncedlyrics", q, "-o", str(lrc)],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=5, check=False)
+                           timeout=12, check=False)
         except Exception:
             continue
         if lrc.exists() and lrc.stat().st_size > 0:
@@ -286,36 +371,63 @@ def main():
     derived = derive_metadata(info, raw.stem) if info else {}
 
     src = run_beets(work, args.config, raw)
-    final_tmp = None
-    date = genre = track_no = ""
+    rel = None
     if src is not None:
         try:
             rel = src.resolve().relative_to((work / "beets_out").resolve())
         except ValueError:
-            rel = Path("Unknown") / "YouTube Singles" / (safe_segment(raw.stem, "audio") + raw.suffix)
-        title, artist, album = read_tags(src)
-    else:
+            rel = None
+    if src is None:
         ext = raw.suffix
         final_tmp = work / ("fallback" + ext)
         shutil.copy2(raw, final_tmp)
-        title, artist, album = read_tags(final_tmp)
-        if derived:
-            title = derived.get("title") or title or raw.stem
-            artist = derived.get("artist") or artist or args.uploader or "Unknown"
-            album = derived.get("album") or album or "YouTube Singles"
-            date = derived.get("date") or ""
-            genre = derived.get("genre") or ""
-            track_no = derived.get("track") or ""
-        else:
-            title = clean_title(title) or raw.stem
-            artist = artist or args.uploader or "Unknown"
-            album = album or "YouTube Singles"
-        set_tags(final_tmp, title, artist, album, date, genre, track_no)
         src = final_tmp
+
+    meta = read_meta(src)
+    title = meta.get("title") or ""
+    artist = meta.get("artist") or ""
+    album = meta.get("album") or ""
+    date = meta.get("date") or ""
+    genre = meta.get("genre") or ""
+    track_no = meta.get("track") or ""
+    if derived:
+        if not title:
+            title = derived.get("title") or ""
+        if not artist:
+            artist = derived.get("artist") or args.uploader or ""
+        if not album or album in {"Unknown", "YouTube Singles"}:
+            album = derived.get("album") or album
+        if not date:
+            date = derived.get("date") or ""
+        if not genre or genre.lower() == "music":
+            genre = derived.get("genre") or ""
+        if not track_no:
+            track_no = derived.get("track") or ""
+    if not title:
+        title = clean_title(meta.get("title") or "") or raw.stem
+    if not artist:
+        artist = args.uploader or "Unknown"
+    if not album:
+        album = "YouTube Singles"
+
+    itunes = {}
+    if (not meta.get("title") or not meta.get("artist") or album in {"Unknown", "YouTube Singles"} or not genre or not date or not track_no or not has_embedded_art(src)):
+        itunes = itunes_lookup(artist, title)
+    if itunes:
+        if not album or album in {"Unknown", "YouTube Singles"}:
+            album = itunes.get("album") or album
+        if not genre or genre.lower() == "music":
+            genre = itunes.get("genre") or genre
+        if not date:
+            date = itunes.get("date") or date
+        if not track_no:
+            track_no = itunes.get("track") or track_no
+    set_tags(src, title, artist, album, date, genre, track_no)
+    if rel is None:
         rel = (
             Path(safe_segment(artist, "Unknown"))
             / safe_segment(album, "Unknown")
-            / (safe_segment(raw.stem, "audio") + ext)
+            / (safe_segment(raw.stem, "audio") + raw.suffix)
         )
 
     if not title:
@@ -357,10 +469,18 @@ def main():
         sys.exit(3)
 
     has_art = has_embedded_art(target)
-    if not has_art and raw_jpg is not None:
-        cropped = work / "cover.jpg"
-        if square_crop(raw_jpg, cropped):
-            has_art = embed_art(target, cropped)
+    if not has_art:
+        art_src = None
+        if itunes.get("artwork"):
+            itunes_art = work / "itunes-art.jpg"
+            if download_art(itunes["artwork"], itunes_art):
+                art_src = itunes_art
+        if art_src is None:
+            art_src = raw_jpg
+        if art_src is not None:
+            cropped = work / "cover.jpg"
+            if square_crop(art_src, cropped):
+                has_art = embed_art(target, cropped)
 
     lrc = target.with_suffix(".lrc")
     tmp_lrc = work / "lyrics.lrc"
