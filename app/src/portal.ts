@@ -13,7 +13,6 @@ import { registerAccount } from "./portal/account.js";
 import { registerPlaylists } from "./portal/playlists.js";
 import { registerLibrary } from "./portal/library.js";
 import { registerAdd } from "./portal/add.js";
-import { registerAdmin } from "./portal/admin.js";
 
 export type { PortalDeps } from "./portal/context.js";
 
@@ -86,7 +85,6 @@ export function createPortalApp(deps: PortalDeps): Hono {
   registerPlaylists(app, ctx);
   registerLibrary(app, ctx);
   registerAdd(app, ctx);
-  registerAdmin(app, ctx);
 
   registerPortalExtras(app, deps, { current: ctx.current, page });
   return app;

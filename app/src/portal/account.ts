@@ -31,7 +31,7 @@ export function registerAccount(app: Hono, ctx: PortalContext): void {
 
   const renderMypage = (member: Member, msg = "") => page("マイページ", `
 ${msg ? `<p class="msg">${esc(msg)}</p>` : ""}
-<p>現在のユーザー名: <strong>${esc(member.username)}</strong> ｜ <a href="/share/add">曲を追加</a> ｜ <a href="/share/lists">プレイリスト</a> ｜ <a href="/share/feedback">フィードバック</a> ｜ <a href="/share/u/${esc(member.id)}">自分のプロフィール</a>${deps.isAdminMember?.(member) ? ' ｜ <a href="/share/admin">管理画面</a>' : ""}</p>
+<p>現在のユーザー名: <strong>${esc(member.username)}</strong> ｜ <a href="/share/add">曲を追加</a> ｜ <a href="/share/lists">プレイリスト</a> ｜ <a href="/share/feedback">フィードバック</a> ｜ <a href="/share/u/${esc(member.id)}">自分のプロフィール</a></p>
 <h2>プロフィール</h2>
 <p><img src="/share/avatar/${esc(member.id)}" alt="" width="64" height="64" class="avatar-img"></p>
 <form method="post" action="/share/mypage/avatar" enctype="multipart/form-data">

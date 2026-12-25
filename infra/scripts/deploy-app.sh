@@ -9,7 +9,7 @@ rm -rf app/scripts/__pycache__ infra/scripts/__pycache__
 COPYFILE_DISABLE=1 tar \
   --exclude='._*' --exclude='.DS_Store' --exclude=.git --exclude=node_modules \
   --exclude=dist --exclude=data --exclude=.env \
-  -czf - app | ssh edge "ssh vm 'sudo tar -C /opt/music-community -xzf -'"
+  -czf - app | ssh edge "ssh vm 'sudo rm -rf /opt/music-community/app/src /opt/music-community/app/test /opt/music-community/app/scripts && sudo tar -C /opt/music-community -xzf -'"
 ssh edge "ssh vm 'bash -s'" <<'REMOTE'
 set -e
 sudo find /opt/music-community/app /opt/music-community/infra/scripts /opt/music-community/infra/systemd /opt/music-community/infra/nginx /opt/music-community/infra/simplex -name '._*' -delete 2>/dev/null || true

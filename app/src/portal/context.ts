@@ -33,7 +33,6 @@ export type PortalDeps = {
     set(memberId: string, mime: string, data: Uint8Array): Promise<void>;
     get(memberId: string): Promise<{ mime: string; data: Uint8Array } | null>;
   };
-  isAdminMember?: (member: Member) => boolean;
   deleteAccount?: (member: Member) => Promise<void>;
   library?: {
     albums(memberId: string): Promise<{ id: string; name: string; artist: string; songCount?: number }[]>;

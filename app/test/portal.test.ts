@@ -1172,22 +1172,20 @@ describe("recovery, feedback and announcements", () => {
     expect((await app.request("/share/reset?token=" + token)).status).toBe(400);
   });
 
-  it("stores feedback and lets admins publish announcements", async () => {
+  it("stores feedback and admin panel is removed", async () => {
     const notifyAdmins = vi.fn(async () => {});
-    const { app, deps } = setup({ notifyAdmins, isAdminMember: () => true });
+    const { app, deps } = setup({ notifyAdmins });
     const cookie = await loginCookie(app);
     const fb = await app.request("/share/feedback", {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie }, body: "body=good+site",
     });
     expect(fb.status).toBe(200);
     expect(notifyAdmins).toHaveBeenCalledWith(expect.stringContaining("good site"));
+    expect((await app.request("/share/admin", { headers: { cookie } })).status).toBe(404);
     const ann = await app.request("/share/admin/announce", {
-      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie }, body: "body=" + encodeURIComponent("リニューアルしました"),
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie }, body: "body=test",
     });
-    expect(ann.status).toBe(303);
-    expect(await (await app.request("/share")).text()).toContain("リニューアルしました");
-    const admin = await app.request("/share/admin", { headers: { cookie } });
-    expect(await admin.text()).toContain("good site");
+    expect(ann.status).toBe(404);
     expect(deps.db.prepare("SELECT COUNT(*) AS n FROM feedback").get()).toMatchObject({ n: 1 });
   });
 });

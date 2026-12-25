@@ -16,7 +16,6 @@ export type Config = {
   inviteCooldownMs: number;
   geoipCsvPath: string;
   publicUrl: string;
-  adminMemberIds: string[];
   notificationRetryMs: number;
   uploadStageDir: string;
   downloadWorkerUrl: string | null;
@@ -54,7 +53,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     inviteCooldownMs: Math.max(0, Number(env.INVITE_COOLDOWN_MS ?? 3600000) || 0),
     geoipCsvPath: env.GEOIP_CSV_PATH ?? "/data/dbip-country-lite.csv",
     publicUrl: env.PUBLIC_URL ?? "https://nosvel.example.com",
-    adminMemberIds: (env.ADMIN_MEMBER_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     notificationRetryMs: Math.max(1000, Number(env.NOTIFICATION_RETRY_MS ?? 60_000) || 60_000),
     uploadStageDir: env.UPLOAD_STAGE_DIR ?? "/data/uploads",
     downloadWorkerUrl: env.DOWNLOAD_WORKER_URL?.trim().replace(/\/+$/, "") || null,

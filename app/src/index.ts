@@ -477,7 +477,6 @@ const { server } = await createPortalServer({
     uploadWorker.enqueue(jobId);
     return { storedAs: safeName };
   }),
-  isAdminMember: (member) => config.adminMemberIds.includes(member.id),
   download: config.enableYoutubeDownload ? ctx.dl : undefined,
   channel: config.enableYoutubeDownload ? {
     fetch: (url) => ytdlp.fetchChannel(url),

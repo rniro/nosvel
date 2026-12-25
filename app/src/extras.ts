@@ -4,7 +4,6 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Member } from "./members.js";
 import { findByUsername, findActiveById, revokeMemberSessions } from "./members.js";
 import { consumePasswordResetToken, findUsablePasswordResetToken, issuePasswordResetToken, restorePasswordResetToken } from "./invites.js";
-import { listAuditLogs } from "./audit.js";
 import { TERMS_BODY, PRIVACY_BODY, OPERATOR_LABEL, CONTACT_LABEL } from "./portal/siteContent.js";
 
 type ExtraDeps = {
@@ -13,7 +12,6 @@ type ExtraDeps = {
   setPassword(userId: string, password: string): Promise<void>;
   notifyMember?(memberId: string, text: string): Promise<void>;
   notifyAdmins?(text: string): Promise<void>;
-  isAdminMember?(member: Member): boolean;
   reportError?: (scope: string, err: unknown, context?: Record<string, unknown>) => void;
   audit?: (actorMemberId: string | null, action: string, detail?: string | null) => void;
   operatorName?: string;
@@ -25,16 +23,6 @@ const esc = (s: string) => String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;"
 export function announcementHtml(db: DatabaseSync): string {
   const row = db.prepare("SELECT body FROM announcements WHERE active = 1 ORDER BY created_at DESC LIMIT 1").get() as { body?: string } | undefined;
   return row?.body ? "<p class=\"msg\"><strong>お知らせ</strong>：" + esc(row.body) + "</p>" : "";
-}
-
-export function adminExtrasHtml(db: DatabaseSync): string {
-  const anns = db.prepare("SELECT id, body, created_at FROM announcements WHERE active = 1 ORDER BY created_at DESC LIMIT 5").all() as { id: string; body: string; created_at: string }[];
-  const annHtml = anns.length ? "<ul>" + anns.map((a) => "<li>" + esc(a.created_at.slice(0, 16).replace("T", " ")) + " " + esc(a.body.slice(0, 120)) + " <form method=\"post\" action=\"/share/admin/announce/" + esc(a.id) + "/delete\" class=\"inline\"><button type=\"submit\">削除</button></form></li>").join("") + "</ul>" : "<p class=\"hint\">お知らせはありません。</p>";
-  const fb = db.prepare("SELECT f.body, f.created_at, m.username FROM feedback f LEFT JOIN members m ON m.id = f.member_id ORDER BY f.created_at DESC LIMIT 20").all() as { body: string; created_at: string; username: string | null }[];
-  const fbHtml = fb.length ? "<ul>" + fb.map((f) => "<li><strong>" + esc(f.username || "不明") + "</strong>（" + esc(f.created_at.slice(0, 16).replace("T", " ")) + "）: " + esc(f.body) + "</li>").join("") + "</ul>" : "<p class=\"hint\">フィードバックはありません。</p>";
-  const audits = listAuditLogs(db, 50);
-  const auditHtml = audits.length ? "<ul>" + audits.map((a) => "<li>" + esc(a.createdAt.slice(0, 19).replace("T", " ")) + " [" + esc(a.action) + "] " + esc(a.actorMemberId ?? "system") + (a.detail ? " " + esc(a.detail) : "") + "</li>").join("") + "</ul>" : "<p class=\"hint\">監査ログはありません。</p>";
-  return "<h2>お知らせ</h2><form method=\"post\" action=\"/share/admin/announce\"><label>サイトに表示するお知らせ（2000文字まで）<textarea name=\"body\" rows=\"3\" maxlength=\"2000\" required></textarea></label><button type=\"submit\">お知らせを掲載</button></form>" + annHtml + "<h2>フィードバック</h2>" + fbHtml + "<h2>監査ログ</h2>" + auditHtml;
 }
 
 export function registerPortalExtras(app: Hono, deps: ExtraDeps, helpers: Helpers): void {
@@ -122,24 +110,5 @@ ${PRIVACY_BODY}
     if (!member) return c.redirect("/share/login", 303);
     const rows = deps.db.prepare("SELECT body, created_at FROM announcements WHERE active = 1 ORDER BY created_at DESC LIMIT 20").all() as { body: string; created_at: string }[];
     return c.html(page("お知らせ", rows.length ? "<ul>" + rows.map((r) => "<li><strong>" + esc(r.created_at.slice(0, 16).replace("T", " ")) + "</strong><br>" + esc(r.body) + "</li>").join("") + "</ul>" : "<p class=\"hint\">お知らせはありません。</p>"));
-  });
-  app.post("/share/admin/announce", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
-    if (!deps.isAdminMember?.(member)) return c.html(page("管理画面", "<p class=\"msg\">管理者専用です。</p>"), 403);
-    const form = await c.req.parseBody();
-    const body = String(form.body ?? "").trim();
-    if (!body || body.length > 2000) return c.html(page("管理画面", "<p class=\"msg\">1〜2000文字で入力してください。</p>"), 400);
-    deps.db.prepare("INSERT INTO announcements (id, body, created_by, created_at, active) VALUES (?, ?, ?, ?, 1)").run(randomUUID(), body, member.id, new Date().toISOString());
-    deps.audit?.(member.id, "admin.announce.create", body.slice(0, 100));
-    return c.redirect("/share/admin", 303);
-  });
-  app.post("/share/admin/announce/:id/delete", (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
-    if (!deps.isAdminMember?.(member)) return c.html(page("管理画面", "<p class=\"msg\">管理者専用です。</p>"), 403);
-    deps.db.prepare("UPDATE announcements SET active = 0 WHERE id = ?").run(c.req.param("id"));
-    deps.audit?.(member.id, "admin.announce.delete", c.req.param("id"));
-    return c.redirect("/share/admin", 303);
   });
 }
