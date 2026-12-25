@@ -118,17 +118,16 @@ export function translateHtml(html: string, lang: Lang): string {
   let out = html;
   const entries = compiled(lang);
   for (const entry of entries) {
-    if (!entry.regex) continue;
-    const regex = new RegExp(entry.regex.source, entry.regex.flags);
-    out = out.replace(regex, (...args: unknown[]) => {
-      const groups = args.slice(1, 1 + (entry.groups ?? 0)) as string[];
-      return entry.translation.replace(/\{(\d+)\}/g, (match, index) => groups[Number(index)] ?? match);
-    });
-  }
-  for (const entry of entries) {
-    if (entry.regex) continue;
-    if (!out.includes(entry.source)) continue;
-    out = out.split(entry.source).join(entry.translation);
+    if (entry.regex) {
+      const regex = new RegExp(entry.regex.source, entry.regex.flags);
+      out = out.replace(regex, (...args: unknown[]) => {
+        const groups = args.slice(1, 1 + (entry.groups ?? 0)) as string[];
+        return entry.translation.replace(/\{(\d+)\}/g, (match, index) => groups[Number(index)] ?? match);
+      });
+    } else {
+      if (!out.includes(entry.source)) continue;
+      out = out.split(entry.source).join(entry.translation);
+    }
   }
   return out;
 }
