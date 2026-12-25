@@ -235,7 +235,7 @@ describe("portal", () => {
     expect(r3.status).toBe(200);
     const body = (await r3.json()) as { link: string; qr: string };
     expect(body.link).toBe("https://simplex.test/invite/abc");
-    expect(body.shortLink).toMatch(/^https:\/\/nosvel\.duckdns\.org\/share\/i\/[A-Za-z0-9_-]+$/);
+    expect(body.shortLink).toMatch(/^https:\/\/legacy\.example\.com\/share\/i\/[A-Za-z0-9_-]+$/);
     const redirect = await b.app.request(new URL(body.shortLink).pathname);
     expect(redirect.status).toBe(302);
     expect(redirect.headers.get("location")).toBe("https://simplex.test/invite/abc");
