@@ -43,6 +43,7 @@ export type PortalDeps = {
   };
   reportError?: (scope: string, err: unknown, context?: Record<string, unknown>) => void;
   notifyMember?: (memberId: string, text: string) => Promise<void>;
+  youtubeStatus?: () => Promise<{ enabled: boolean; ok: boolean; cookieAgeSec: number | null }>;
   audit?: (actorMemberId: string | null, action: string, detail?: string | null) => void;
   operatorName?: string;
   operatorContact?: string;

@@ -612,4 +612,11 @@ export const tr: Record<string, string> = {
     "前のページ": "Önceki sayfa",
     "次のページ": "Sonraki sayfa",
     "{0} 曲": "{0} şarkı",
+    "失敗した曲をすべて再試行": "Başarısız şarkıların tümünü yeniden dene",
+    "YouTube取得: 設定なし": "YouTube alma: Yapılandırma yok",
+    "YouTube取得: 停止中": "YouTube alma: Durduruldu",
+    "YouTube取得: 確認できません": "YouTube alma: Doğrulanamıyor",
+    "YouTube取得: 動作中（クッキー未設定）": "YouTube alma: Çalışıyor (çerezler ayarlanmadı)",
+    "YouTube取得: 動作中（クッキー更新から {0} 日）": "YouTube alma: Çalışıyor (çerezler {0} gün önce güncellendi)",
+    "／クッキー期限切れの可能性があります": "／Çerezlerin süresi dolmuş olabilir",
 } as const;

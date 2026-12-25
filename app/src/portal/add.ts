@@ -92,7 +92,7 @@ export function registerAdd(app: Hono, ctx: PortalContext): void {
       : "";
     const failedItems = listFailedItems(deps.db, member.id);
     const failedHtml = failedItems.length
-      ? `<h2>追加できなかった曲</h2><ul class="jobs">${failedItems.map((f) => `<li>${esc(f.candidateTitle)} — ${esc(f.error ?? "不明なエラー")}<form method="post" action="/share/add/retry" class="inline"><input type="hidden" name="itemId" value="${esc(f.id)}"><button type="submit">再追加</button></form><form method="post" action="/share/add/dismiss" class="inline"><input type="hidden" name="itemId" value="${esc(f.id)}"><button type="submit">消す</button></form></li>`).join("")}</ul>`
+      ? `<h2>追加できなかった曲</h2>${failedItems.length > 1 ? `<form method="post" action="/share/add/retry-all" class="inline"><button type="submit">失敗した曲をすべて再試行</button></form>` : ""}<ul class="jobs">${failedItems.map((f) => `<li>${esc(f.candidateTitle)} — ${esc(f.error ?? "不明なエラー")}<form method="post" action="/share/add/retry" class="inline"><input type="hidden" name="itemId" value="${esc(f.id)}"><button type="submit">再追加</button></form><form method="post" action="/share/add/dismiss" class="inline"><input type="hidden" name="itemId" value="${esc(f.id)}"><button type="submit">消す</button></form></li>`).join("")}</ul>`
       : "";
     const history = listAddedTracks(deps.db, member.id);
     const historyHtml = `<h2>追加曲一覧</h2>${history.length

@@ -612,4 +612,11 @@ export const id: Record<string, string> = {
     "前のページ": "Halaman sebelumnya",
     "次のページ": "Halaman berikutnya",
     "{0} 曲": "{0} lagu",
+    "失敗した曲をすべて再試行": "Coba lagi semua lagu yang gagal",
+    "YouTube取得: 設定なし": "Pengambilan YouTube: Tidak dikonfigurasi",
+    "YouTube取得: 停止中": "Pengambilan YouTube: Dihentikan",
+    "YouTube取得: 確認できません": "Pengambilan YouTube: Tidak dapat diverifikasi",
+    "YouTube取得: 動作中（クッキー未設定）": "Pengambilan YouTube: Berjalan (cookie belum diatur)",
+    "YouTube取得: 動作中（クッキー更新から {0} 日）": "Pengambilan YouTube: Berjalan (cookie diperbarui {0} hari lalu)",
+    "／クッキー期限切れの可能性があります": "／Kemungkinan cookie telah kedaluwarsa",
 } as const;

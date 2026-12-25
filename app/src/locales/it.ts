@@ -612,4 +612,11 @@ export const it: Record<string, string> = {
     "前のページ": "Pagina precedente",
     "次のページ": "Pagina successiva",
     "{0} 曲": "{0} brani",
+    "失敗した曲をすべて再試行": "Riprova tutti i brani non riusciti",
+    "YouTube取得: 設定なし": "Recupero YouTube: Nessuna configurazione",
+    "YouTube取得: 停止中": "Recupero YouTube: Arrestato",
+    "YouTube取得: 確認できません": "Recupero YouTube: Impossibile verificare",
+    "YouTube取得: 動作中（クッキー未設定）": "Recupero YouTube: In esecuzione (cookie non impostati)",
+    "YouTube取得: 動作中（クッキー更新から {0} 日）": "Recupero YouTube: In esecuzione (cookie aggiornati {0} giorni fa)",
+    "／クッキー期限切れの可能性があります": "／I cookie potrebbero essere scaduti",
 } as const;

@@ -612,4 +612,11 @@ export const en: Record<string, string> = {
     "前のページ": "Previous page",
     "次のページ": "Next page",
     "{0} 曲": "{0} songs",
+    "失敗した曲をすべて再試行": "Retry all failed songs",
+    "YouTube取得: 設定なし": "YouTube fetch: Not configured",
+    "YouTube取得: 停止中": "YouTube fetch: Stopped",
+    "YouTube取得: 確認できません": "YouTube fetch: Unable to verify",
+    "YouTube取得: 動作中（クッキー未設定）": "YouTube fetch: Running (cookies not set)",
+    "YouTube取得: 動作中（クッキー更新から {0} 日）": "YouTube fetch: Running ({0} days since cookie update)",
+    "／クッキー期限切れの可能性があります": "/ Cookies may have expired",
 } as const;

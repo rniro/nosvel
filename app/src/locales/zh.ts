@@ -612,4 +612,11 @@ export const zh: Record<string, string> = {
     "前のページ": "上一页",
     "次のページ": "下一页",
     "{0} 曲": "{0} 首歌曲",
+    "失敗した曲をすべて再試行": "重试所有失败的歌曲",
+    "YouTube取得: 設定なし": "YouTube 获取：未设置",
+    "YouTube取得: 停止中": "YouTube 获取：已停止",
+    "YouTube取得: 確認できません": "YouTube 获取：无法确认",
+    "YouTube取得: 動作中（クッキー未設定）": "YouTube 获取：运行中（未设置 Cookie）",
+    "YouTube取得: 動作中（クッキー更新から {0} 日）": "YouTube 获取：运行中（Cookie 更新后 {0} 天）",
+    "／クッキー期限切れの可能性があります": "／Cookie 可能已过期",
 } as const;

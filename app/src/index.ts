@@ -552,6 +552,19 @@ const { server } = await createPortalServer({
       }
     : undefined,
   reportError: (scope, err, context) => alerts.report(scope, err, context),
+  youtubeStatus: async () => {
+    if (!config.enableYoutubeDownload) return { enabled: false, ok: false, cookieAgeSec: null };
+    if (!config.downloadWorkerUrl || !config.downloadWorkerToken) return { enabled: true, ok: false, cookieAgeSec: null };
+    try {
+      const res = await fetch(config.downloadWorkerUrl + "/health", { signal: AbortSignal.timeout(3000) });
+      if (!res.ok) return { enabled: true, ok: false, cookieAgeSec: null };
+      const data = (await res.json()) as { cookie_age_sec?: unknown };
+      const age = typeof data.cookie_age_sec === "number" && Number.isFinite(data.cookie_age_sec) ? Math.max(0, Math.floor(data.cookie_age_sec)) : null;
+      return { enabled: true, ok: true, cookieAgeSec: age };
+    } catch {
+      return { enabled: true, ok: false, cookieAgeSec: null };
+    }
+  },
   notifyMember: (memberId, text) => notifyMemberWithLogin(memberId, text),
   publicUrl: config.publicUrl,
 });

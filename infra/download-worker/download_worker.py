@@ -157,7 +157,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            self._send_json(200, {"ok": True})
+            try:
+                age = max(0, int(time.time() - os.path.getmtime(COOKIES)))
+            except OSError:
+                age = None
+            self._send_json(200, {"ok": True, "cookie_age_sec": age})
         else:
             self._send_json(404, {"error": "not found"})
 

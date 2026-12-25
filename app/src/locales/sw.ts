@@ -612,4 +612,11 @@ export const sw: Record<string, string> = {
     "前のページ": "Ukurasa uliopita",
     "次のページ": "Ukurasa unaofuata",
     "{0} 曲": "{0} nyimbo",
+    "失敗した曲をすべて再試行": "Jaribu tena nyimbo zote zilizoshindwa",
+    "YouTube取得: 設定なし": "Upataji wa YouTube: Hakuna mipangilio",
+    "YouTube取得: 停止中": "Upataji wa YouTube: Imesimama",
+    "YouTube取得: 確認できません": "Upataji wa YouTube: Haiwezi kuthibitishwa",
+    "YouTube取得: 動作中（クッキー未設定）": "Upataji wa YouTube: Inafanya kazi (vidakuzi havijawekwa)",
+    "YouTube取得: 動作中（クッキー更新から {0} 日）": "Upataji wa YouTube: Inafanya kazi (vidakuzi vimesasishwa siku {0} zilizopita)",
+    "／クッキー期限切れの可能性があります": "／Vidakuzi vinaweza kuwa vimeisha muda",
 } as const;

@@ -21,7 +21,7 @@ export function registerPages(app: Hono, ctx: PortalContext): void {
     return c.redirect(next, 303);
   });
 
-  app.get("/share/status", (c) => {
+  app.get("/share/status", async (c) => {
     const count = (deps.db.prepare("SELECT COUNT(*) AS n FROM members WHERE status = 'active'").get() as { n: number }).n;
     let diskTotal = 0;
     let diskFree = 0;
@@ -37,8 +37,21 @@ export function registerPages(app: Hono, ctx: PortalContext): void {
     const loads = loadavg();
     const cpuCount = cpus().length;
     const up = uptime();
+    let youtubeLine = "YouTube取得: 設定なし";
+    if (deps.youtubeStatus) {
+      const yt = await deps.youtubeStatus();
+      if (!yt.enabled) youtubeLine = "YouTube取得: 停止中";
+      else if (!yt.ok) youtubeLine = "YouTube取得: 確認できません";
+      else if (yt.cookieAgeSec === null) youtubeLine = "YouTube取得: 動作中（クッキー未設定）";
+      else {
+        const days = Math.floor(yt.cookieAgeSec / 86400);
+        youtubeLine = `YouTube取得: 動作中（クッキー更新から ${days} 日）`;
+        if (days >= 14) youtubeLine += "／クッキー期限切れの可能性があります";
+      }
+    }
     return c.html(page("サービス状態", `
 <p>アプリ: 正常</p>
+<p>${esc(youtubeLine)}</p>
 <h2>残りリソース</h2>
 <ul>
 <li>メンバー数: ${Number(count)}</li>

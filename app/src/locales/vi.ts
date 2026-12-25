@@ -612,4 +612,11 @@ export const vi: Record<string, string> = {
     "前のページ": "Trang trước",
     "次のページ": "Trang sau",
     "{0} 曲": "{0} bài hát",
+    "失敗した曲をすべて再試行": "Thử lại tất cả bài hát thất bại",
+    "YouTube取得: 設定なし": "Lấy YouTube: Chưa cấu hình",
+    "YouTube取得: 停止中": "Lấy YouTube: Đã dừng",
+    "YouTube取得: 確認できません": "Lấy YouTube: Không thể xác minh",
+    "YouTube取得: 動作中（クッキー未設定）": "Lấy YouTube: Đang chạy (chưa đặt cookie)",
+    "YouTube取得: 動作中（クッキー更新から {0} 日）": "Lấy YouTube: Đang chạy (cookie được cập nhật {0} ngày trước)",
+    "／クッキー期限切れの可能性があります": "／Cookie có thể đã hết hạn",
 } as const;
