@@ -623,4 +623,7 @@ export const sw: Record<string, string> = {
     "重複候補を整理しました。": "Wagombea wa marudio wamepangwa.",
     "待機中のジョブをキャンセルできませんでした。": "Imeshindikana kughairi kazi inayosubiri.",
     "待機中のジョブをキャンセルしました。": "Kazi inayosubiri imeghairiwa.",
+    "Nosvelに来てくれてありがとうございます。まだ始まったばかりですが、これからも少しずつ使いやすくしていきます。": "Asante kwa kuja Nosvel. Bado ni mwanzo tu, lakini tutaendelea kuifanya iwe rahisi kutumia kidogo kidogo.",
+    "来てくれた方へ": "Kwa wale waliokuja",
+    "Nosvelに興味を持ってくれてありがとうございます。まだ小さなサービスですが、これからも少しずつ良くしていきます。": "Asante kwa kupendezwa na Nosvel. Bado ni huduma ndogo, lakini tutaendelea kuiboresha kidogo kidogo.",
 } as const;

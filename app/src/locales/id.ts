@@ -623,4 +623,7 @@ export const id: Record<string, string> = {
     "重複候補を整理しました。": "Kandidat duplikat telah dirapikan.",
     "待機中のジョブをキャンセルできませんでした。": "Gagal membatalkan pekerjaan yang menunggu.",
     "待機中のジョブをキャンセルしました。": "Pekerjaan yang menunggu telah dibatalkan.",
+    "Nosvelに来てくれてありがとうございます。まだ始まったばかりですが、これからも少しずつ使いやすくしていきます。": "Terima kasih telah datang ke Nosvel. Ini baru saja dimulai, tetapi kami akan terus membuatnya lebih mudah digunakan sedikit demi sedikit.",
+    "来てくれた方へ": "Kepada yang telah datang",
+    "Nosvelに興味を持ってくれてありがとうございます。まだ小さなサービスですが、これからも少しずつ良くしていきます。": "Terima kasih telah tertarik pada Nosvel. Ini masih layanan kecil, tetapi kami akan terus memperbaikinya sedikit demi sedikit.",
 } as const;

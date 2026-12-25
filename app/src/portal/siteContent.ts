@@ -4,6 +4,8 @@ export function aboutHtml(): string {
 <h2>公開とオープンソース</h2>
 <p>ソースコードはGitHubでMITライセンスで公開しています。誰でも自分でサーバーを構築できます。</p>
 <p><a href="https://github.com/rniro/nosvel" rel="noopener noreferrer">GitHub: deploy/nosvel</a></p>
+<h2>来てくれた方へ</h2>
+<p>Nosvelに興味を持ってくれてありがとうございます。まだ小さなサービスですが、これからも少しずつ良くしていきます。</p>
 <h2>できること</h2>
 <ul>
 <li>ユーザーごとに独立したストレージとライブラリ</li>

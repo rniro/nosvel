@@ -70,6 +70,7 @@ export function registerPages(app: Hono, ctx: PortalContext): void {
   app.get("/share", (c) =>
     c.html(page("Nosvel Music Community Server", `
 <p class="msg"><strong>Nosvel Beta 公開中</strong>：基本機能は本番と同じように運用しています。機能改善を続けています。</p>
+<p>Nosvelに来てくれてありがとうございます。まだ始まったばかりですが、これからも少しずつ使いやすくしていきます。</p>
 <p>Nosvelは、自分だけの音楽ライブラリを構築・保存・再生できるオープンソースの個人向け音楽ロッカーです。</p>
 <p>曲の追加、アップロード、再生、ライブラリ検索、プレイリスト、フレンド（メタデータ共有）をWebで利用できます。</p>
 <h2>まずはここから</h2>

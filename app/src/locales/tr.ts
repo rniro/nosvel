@@ -623,4 +623,7 @@ export const tr: Record<string, string> = {
     "重複候補を整理しました。": "Yinelenen adaylar düzenlendi.",
     "待機中のジョブをキャンセルできませんでした。": "Bekleyen iş iptal edilemedi.",
     "待機中のジョブをキャンセルしました。": "Bekleyen iş iptal edildi.",
+    "Nosvelに来てくれてありがとうございます。まだ始まったばかりですが、これからも少しずつ使いやすくしていきます。": "Nosvel'e geldiğiniz için teşekkür ederiz. Henüz yeni başladık, ancak onu yavaş yavaş daha kolay kullanılabilir hale getirmeye devam edeceğiz.",
+    "来てくれた方へ": "Gelen herkese",
+    "Nosvelに興味を持ってくれてありがとうございます。まだ小さなサービスですが、これからも少しずつ良くしていきます。": "Nosvel'e ilgi gösterdiğiniz için teşekkür ederiz. Henüz küçük bir hizmetiz ama onu yavaş yavaş daha iyi hale getirmeye devam edeceğiz.",
 } as const;

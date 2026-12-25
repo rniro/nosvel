@@ -623,4 +623,7 @@ export const pt: Record<string, string> = {
     "重複候補を整理しました。": "Duplicados organizados.",
     "待機中のジョブをキャンセルできませんでした。": "Não foi possível cancelar o trabalho pendente.",
     "待機中のジョブをキャンセルしました。": "Trabalho pendente cancelado.",
+    "Nosvelに来てくれてありがとうございます。まだ始まったばかりですが、これからも少しずつ使いやすくしていきます。": "Obrigado por visitar o Nosvel. Estamos apenas começando, mas continuaremos tornando-o mais fácil de usar aos poucos.",
+    "来てくれた方へ": "Para quem nos visitou",
+    "Nosvelに興味を持ってくれてありがとうございます。まだ小さなサービスですが、これからも少しずつ良くしていきます。": "Obrigado pelo seu interesse no Nosvel. Ainda é um serviço pequeno, mas continuaremos melhorando-o aos poucos.",
 } as const;
