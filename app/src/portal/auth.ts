@@ -11,6 +11,8 @@ export function registerAuth(app: Hono, ctx: PortalContext): void {
   const { deps, current, reportPortalError, notifyMember } = ctx;
 
   app.get("/share/auth/token", (c) => {
+    c.header("referrer-policy", "no-referrer");
+    c.header("cache-control", "no-store");
     const token = c.req.query("token") ?? "";
     const memberId = consumeLoginToken(deps.db, token);
     const member = memberId ? findActiveById(deps.db, memberId) : null;
@@ -68,6 +70,8 @@ export function registerAuth(app: Hono, ctx: PortalContext): void {
 
 
   app.get("/share/setup", (c) => {
+    c.header("referrer-policy", "no-referrer");
+    c.header("cache-control", "no-store");
     const token = c.req.query("token") ?? "";
     const setup = token ? findUsableSetupToken(deps.db, token) : null;
     if (!setup) {
@@ -84,6 +88,8 @@ export function registerAuth(app: Hono, ctx: PortalContext): void {
   });
 
   app.post("/share/setup", async (c) => {
+    c.header("referrer-policy", "no-referrer");
+    c.header("cache-control", "no-store");
     const form = await c.req.parseBody();
     const token = String(form.token ?? "");
     const setup = token ? findUsableSetupToken(deps.db, token) : null;

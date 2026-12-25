@@ -68,6 +68,13 @@ export function getUploadJob(db: DatabaseSync, id: string): UploadJob | null {
   return row ? toJob(row) : null;
 }
 
+export function listUploadJobs(db: DatabaseSync, memberId: string, limit = 10): UploadJob[] {
+  const rows = db
+    .prepare("SELECT id, member_id, filename, size_bytes, status, error, created_at, finished_at FROM upload_jobs WHERE member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?")
+    .all(memberId, limit) as Row[];
+  return rows.map(toJob);
+}
+
 export function listQueuedUploadJobIds(db: DatabaseSync): string[] {
   const rows = db
     .prepare("SELECT id FROM upload_jobs WHERE status = 'queued' ORDER BY created_at ASC, rowid ASC")

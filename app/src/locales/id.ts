@@ -607,4 +607,9 @@ export const id: Record<string, string> = {
     "曲（{0}曲）": "Lagu（{0} lagu）",
     "監査ログ": "Log audit",
     "監査ログはありません。": "Tidak ada log audit.",
+    "音楽再生": "Pemutaran musik",
+    "最近のアップロード": "Unggahan terbaru",
+    "前のページ": "Halaman sebelumnya",
+    "次のページ": "Halaman berikutnya",
+    "{0} 曲": "{0} lagu",
 } as const;

@@ -21,6 +21,7 @@ import {
   type JobItemInput,
 } from "../downloadJobs.js";
 import { page, esc, formatDateTime } from "./html.js";
+import { listUploadJobs } from "../uploadJobs.js";
 import { MAX_ACTIVE_JOBS, MAX_URL_LENGTH, type PortalContext } from "./context.js";
 
 export function registerAdd(app: Hono, ctx: PortalContext): void {
@@ -77,6 +78,10 @@ export function registerAdd(app: Hono, ctx: PortalContext): void {
 
   const renderAdd = (member: Member, body = "", autoRefresh = false) => {
     const activeJobs = listActiveJobs(deps.db, member.id);
+    const uploadJobs = listUploadJobs(deps.db, member.id, 10);
+    const uploadJobsHtml = uploadJobs.length
+      ? `<h2>最近のアップロード</h2><ul class="jobs">${uploadJobs.map((j) => `<li>${esc(j.filename)} — ${esc(statusLabel(j.status))}${j.error ? `: ${esc(j.error.slice(0, 200))}` : ""}</li>`).join("")}</ul>`
+      : "";
     const activeHtml = activeJobs.length
       ? `<h2>処理中のジョブ</h2><p><a href="/share/add">状態を更新</a></p>${activeJobs.map((job) => {
           const items = listJobItems(deps.db, job.id);
@@ -101,6 +106,14 @@ export function registerAdd(app: Hono, ctx: PortalContext): void {
   <label>曲を検索（曲・アーティスト・アルバム）<select name="type"><option value="song">曲</option><option value="artist">アーティスト</option><option value="album">アルバム</option></select><input name="q" placeholder="曲名・アーティスト名・アルバム名" required></label>
   <button type="submit">検索</button>
 </form>
+<details class="add-advanced" open>
+<summary>手元の音源ファイルをアップロード</summary>
+<form id="upload-form">
+  <label>音源ファイル（mp3 / m4a / flac / ogg / opus / wav / aac、最大100MB）<input type="file" id="upload-file" accept=".mp3,.m4a,.flac,.ogg,.opus,.wav,.aac,audio/*" required></label>
+  <button type="submit">アップロード</button>
+  <p id="upload-msg" class="msg" hidden></p>
+</form>
+</details>
 <details class="add-advanced">
 <summary>URLから直接追加</summary>
 <form method="post" action="/share/add/url">
@@ -138,15 +151,8 @@ export function registerAdd(app: Hono, ctx: PortalContext): void {
   <button type="submit">アルバムを検索</button>
 </form>
 </details>
-<details class="add-advanced">
-<summary>手元の音源ファイルをアップロード</summary>
-<form id="upload-form">
-  <label>音源ファイル（mp3 / m4a / flac / ogg / opus / wav / aac、最大100MB）<input type="file" id="upload-file" accept=".mp3,.m4a,.flac,.ogg,.opus,.wav,.aac,audio/*" required></label>
-  <button type="submit">アップロード</button>
-  <p id="upload-msg" class="msg" hidden></p>
-</form>
-</details>
 ${body}
+${uploadJobsHtml}
 ${activeHtml}
 ${failedHtml}
 ${historyHtml}

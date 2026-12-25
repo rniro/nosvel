@@ -607,4 +607,9 @@ export const sw: Record<string, string> = {
     "曲（{0}曲）": "Nyimbo（{0} nyimbo）",
     "監査ログ": "Kumbukumbu za ukaguzi",
     "監査ログはありません。": "Hakuna kumbukumbu za ukaguzi.",
+    "音楽再生": "Uchezaji wa muziki",
+    "最近のアップロード": "Upakiaji wa hivi karibuni",
+    "前のページ": "Ukurasa uliopita",
+    "次のページ": "Ukurasa unaofuata",
+    "{0} 曲": "{0} nyimbo",
 } as const;

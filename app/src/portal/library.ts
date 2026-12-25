@@ -68,6 +68,9 @@ ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞フ
     const member = current(c);
     if (!member) return c.redirect("/share/login", 303);
     const q = (c.req.query("q") ?? "").trim();
+    const pageRaw = Number(c.req.query("page") ?? "1");
+    const pageNumber = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
+    const PAGE_SIZE = 50;
     const deletedNotice = c.req.query("deleted") === "1" ? '<p class="msg">曲を削除しました。</p>' : "";
     let albums: { id: string; name: string; artist: string; songCount?: number }[] = [];
     let songs: { id: string; title: string; artist: string; album: string }[] = [];
@@ -84,11 +87,16 @@ ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞フ
     const hit = (v: string) => !needle || v.toLowerCase().includes(needle);
     const fa = albums.filter((a) => hit(a.name) || hit(a.artist));
     const fs = songs.filter((s) => hit(s.title) || hit(s.artist) || hit(s.album));
+    const songTotalPages = Math.max(1, Math.ceil(fs.length / PAGE_SIZE));
+    const pageNumberSafe = Math.min(pageNumber, songTotalPages);
+    const songPage = fs.slice((pageNumberSafe - 1) * PAGE_SIZE, pageNumberSafe * PAGE_SIZE);
+    const pageHref = (p: number) => `/share/library?q=${encodeURIComponent(q)}&page=${p}`;
+    const songPager = songTotalPages > 1 ? `<p class="bulk-actions">${pageNumberSafe > 1 ? `<a href="${esc(pageHref(pageNumberSafe - 1))}">前のページ</a>` : ""}<span class="hint">${pageNumberSafe} / ${songTotalPages}</span>${pageNumberSafe < songTotalPages ? `<a href="${esc(pageHref(pageNumberSafe + 1))}">次のページ</a>` : ""}</p>` : "";
     const artistMap = new Map<string, number>();
     for (const a of albums) if (hit(a.artist)) artistMap.set(a.artist, (artistMap.get(a.artist) ?? 0) + 1);
     const artists = [...artistMap.entries()].map(([name, n]) => `<li>${esc(name)}（${n}アルバム）</li>`).join("");
     const albumHtml = fa.length ? `<ul>${fa.slice(0, 100).map((a) => `<li>${esc(a.artist)} — ${esc(a.name)}${a.songCount ? `（${a.songCount}曲）` : ""}</li>`).join("")}</ul>` : '<p class="hint">該当するアルバムはありません。</p>';
-    const songHtml = fs.length ? `<ul>${fs.slice(0, 100).map((s) => `<li>${esc(s.artist)} — <a href="/share/library/song/${esc(s.id)}">${esc(s.title)}</a> / ${esc(s.album)} <form method="post" action="/share/library/delete" class="inline"><input type="hidden" name="songId" value="${esc(s.id)}"><button type="submit">削除</button></form></li>`).join("")}</ul>` : '<p class="hint">該当する曲はありません。</p>';
+    const songHtml = fs.length ? `<p class="hint">${fs.length} 曲</p><ul>${songPage.map((s) => `<li>${esc(s.artist)} — <a href="/share/library/song/${esc(s.id)}">${esc(s.title)}</a> / ${esc(s.album)} <form method="post" action="/share/library/delete" class="inline"><input type="hidden" name="songId" value="${esc(s.id)}"><button type="submit">削除</button></form></li>`).join("")}</ul>${songPager}` : '<p class="hint">該当する曲はありません。</p>';
     const normTrack = (v: string) => v.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
     const dupMap = new Map<string, typeof songs>();
     for (const s of songs) {

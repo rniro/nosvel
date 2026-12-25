@@ -607,4 +607,9 @@ export const vi: Record<string, string> = {
     "曲（{0}曲）": "Bài hát ({0} bài hát)",
     "監査ログ": "Nhật ký kiểm toán",
     "監査ログはありません。": "Không có nhật ký kiểm toán.",
+    "音楽再生": "Phát nhạc",
+    "最近のアップロード": "Tải lên gần đây",
+    "前のページ": "Trang trước",
+    "次のページ": "Trang sau",
+    "{0} 曲": "{0} bài hát",
 } as const;

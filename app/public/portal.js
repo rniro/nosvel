@@ -127,17 +127,31 @@
 
   const uploadForm = document.getElementById("upload-form");
   if (uploadForm) {
-    uploadForm.addEventListener("submit", async (e) => {
+    uploadForm.addEventListener("submit", (e) => {
       e.preventDefault();
       const file = document.getElementById("upload-file").files[0];
       const msg = document.getElementById("upload-msg");
+      const submit = uploadForm.querySelector('button[type="submit"]');
       if (!file) return;
       msg.hidden = false; msg.textContent = "アップロード中...";
-      try {
-        const res = await fetch("/share/upload", { method: "POST", headers: { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name) }, body: file });
-        if (res.redirected) { location.href = res.url; return; }
-        msg.textContent = res.status === 409 ? "残り容量が不足しています" : res.status === 413 ? "ファイルサイズは100MB以下にしてください" : res.status === 400 ? "対応していないファイル形式です" : "アップロードに失敗しました";
-      } catch { msg.textContent = "アップロードに失敗しました"; }
+      if (submit) submit.disabled = true;
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/share/upload");
+      xhr.setRequestHeader("content-type", "application/octet-stream");
+      xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name));
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) msg.textContent = "アップロード中... " + Math.round((ev.loaded / ev.total) * 100) + "%";
+      };
+      xhr.onload = () => {
+        if (submit) submit.disabled = false;
+        if (xhr.status === 200 || xhr.status === 303 || (xhr.responseURL && xhr.responseURL.includes("/share/add"))) {
+          location.href = "/share/add?uploaded=1";
+          return;
+        }
+        msg.textContent = xhr.status === 409 ? "残り容量が不足しています" : xhr.status === 413 ? "ファイルサイズは100MB以下にしてください" : xhr.status === 400 ? "対応していないファイル形式です" : "アップロードに失敗しました";
+      };
+      xhr.onerror = () => { if (submit) submit.disabled = false; msg.textContent = "アップロードに失敗しました"; };
+      xhr.send(file);
     });
   }
 

@@ -607,4 +607,9 @@ export const tr: Record<string, string> = {
     "曲（{0}曲）": "Şarkı ({0} şarkı)",
     "監査ログ": "Denetim günlüğü",
     "監査ログはありません。": "Denetim günlüğü yok.",
+    "音楽再生": "Müzik çalma",
+    "最近のアップロード": "Son yüklemeler",
+    "前のページ": "Önceki sayfa",
+    "次のページ": "Sonraki sayfa",
+    "{0} 曲": "{0} şarkı",
 } as const;
