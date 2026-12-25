@@ -1,0 +1,37 @@
+# Nosvel Mac B2 offload settings
+# 空き容量がこのGB数を下回ったときだけ実行されます。
+FREE_THRESHOLD_GB=30
+
+# 空き容量を監視するボリューム（どれかが下回ったら実行）。
+VOLUME_PATHS=(/System/Volumes/Data /Volumes/DATA)
+
+# 暗号化バックアップとは別に、MacのユーザーデータをコピーするB2上の場所です。
+B2_REMOTE=b2nosvel:your-bucket/mac-archive
+
+# B2へコピーするフォルダ（ローカルからは削除しません）。
+# 追加したいフォルダがあれば配列に足してください。
+B2_TARGETS=(
+  "$HOME/Music"
+  "$HOME/Pictures"
+  "$HOME/Documents"
+  "$HOME/Desktop"
+  "$HOME/Downloads"
+  "$HOME/archive"
+  "$HOME/music-dl"
+)
+
+# 空き容量が少ないときだけ中身を削除する再生成可能なキャッシュ。
+CACHE_DIRS=(
+  "$HOME/Library/Caches"
+  "$HOME/.cache/uv"
+  "$HOME/Library/Caches/node-gyp"
+  "$HOME/Library/Caches/Yarn"
+  "$HOME/Library/Caches/com.apple.dt.Xcode"
+  "$HOME/Library/Developer/Xcode/DerivedData"
+  "$HOME/Library/Developer/CoreSimulator/Caches"
+  "$HOME/.cache/pip"
+  "$HOME/.npm/_cacache"
+  "$HOME/.local/share/pnpm/store"
+  "$HOME/.cargo/registry/cache"
+  "$HOME/.gradle/caches"
+)

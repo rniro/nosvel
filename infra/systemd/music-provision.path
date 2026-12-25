@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch music provisioning requests
+
+[Path]
+PathModified=/opt/music-community/infra/compose/data/provision/request
+Unit=music-provision.service
+
+[Install]
+WantedBy=paths.target

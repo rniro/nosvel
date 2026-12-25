@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily upload of encrypted Nosvel backups to Backblaze B2
+
+[Timer]
+OnCalendar=*-*-* 20:00:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,17 @@
+Port 22223
+ListenAddress 127.0.0.1
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+HostKey /etc/ssh/ssh_host_rsa_key
+PidFile /run/sshd-nosvel-tunnel.pid
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AllowUsers nosvel-tunnel
+AllowTcpForwarding yes
+GatewayPorts no
+PermitRootLogin no
+UseDNS no
+StrictModes yes
+AuthorizedKeysFile .ssh/authorized_keys

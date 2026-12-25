@@ -1,0 +1,67 @@
+export type Config = {
+  navidromeUrl: string;
+  navidromeAdminUser: string;
+  navidromeAdminPassword: string;
+  simplexWsUrl: string;
+  simplexGroupId?: string;
+  simplexDisplayName?: string;
+  adminSimplexContacts: string[];
+  dbPath: string;
+  provisionDir: string;
+  healthPort: number;
+  memberMusicRoot: string;
+  sessionSecret: string;
+  altchaHmacKey: string;
+  maxMembers: number;
+  inviteCooldownMs: number;
+  geoipCsvPath: string;
+  publicUrl: string;
+  adminMemberIds: string[];
+  notificationRetryMs: number;
+  uploadStageDir: string;
+  downloadWorkerUrl: string | null;
+  downloadWorkerToken: string | null;
+  operatorName: string;
+  operatorContact: string;
+  enableYoutubeDownload: boolean;
+  downloadMaxBytes: number;
+};
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const required = (key: string): string => {
+    const value = env[key];
+    if (!value) throw new Error(`missing env ${key}`);
+    return value;
+  };
+  return {
+    navidromeUrl: required("NAVIDROME_URL"),
+    navidromeAdminUser: required("NAVIDROME_ADMIN_USER"),
+    navidromeAdminPassword: required("NAVIDROME_ADMIN_PASSWORD"),
+    simplexWsUrl: env.SIMPLEX_WS_URL ?? "ws://127.0.0.1:5225",
+    simplexGroupId: env.SIMPLEX_GROUP_ID,
+    simplexDisplayName: env.SIMPLEX_DISPLAY_NAME?.trim() || "Nosvel",
+    adminSimplexContacts: (env.ADMIN_SIMPLEX_CONTACTS ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+    dbPath: env.DB_PATH ?? "/data/app.db",
+    provisionDir: env.PROVISION_DIR ?? "/provision",
+    healthPort: Number(env.HEALTH_PORT ?? 8080),
+    memberMusicRoot: env.MEMBER_MUSIC_ROOT ?? "/music/member",
+    sessionSecret: required("SESSION_SECRET"),
+    altchaHmacKey: required("ALTCHA_HMAC_KEY"),
+    maxMembers: Number(env.MAX_MEMBERS ?? 20),
+    inviteCooldownMs: Math.max(0, Number(env.INVITE_COOLDOWN_MS ?? 3600000) || 0),
+    geoipCsvPath: env.GEOIP_CSV_PATH ?? "/data/dbip-country-lite.csv",
+    publicUrl: env.PUBLIC_URL ?? "https://nosvel.example.com",
+    adminMemberIds: (env.ADMIN_MEMBER_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    notificationRetryMs: Math.max(1000, Number(env.NOTIFICATION_RETRY_MS ?? 60_000) || 60_000),
+    uploadStageDir: env.UPLOAD_STAGE_DIR ?? "/data/uploads",
+    downloadWorkerUrl: env.DOWNLOAD_WORKER_URL?.trim().replace(/\/+$/, "") || null,
+    downloadWorkerToken: env.DOWNLOAD_WORKER_TOKEN?.trim() || null,
+    operatorName: env.OPERATOR_NAME?.trim() || "Nosvel運営",
+    operatorContact: env.OPERATOR_CONTACT?.trim() || "",
+    enableYoutubeDownload: env.ENABLE_YOUTUBE_DOWNLOAD !== "0",
+    downloadMaxBytes: Math.max(1_000_000, Number(env.DOWNLOAD_MAX_BYTES ?? 1024 ** 3) || 1024 ** 3),
+  };
+}

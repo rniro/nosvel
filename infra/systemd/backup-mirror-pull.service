@@ -1,0 +1,11 @@
+[Unit]
+Description=Mirror encrypted Nosvel backups from VM to edge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+ExecStart=/usr/local/sbin/nosvel-backup-mirror.sh
+Nice=10

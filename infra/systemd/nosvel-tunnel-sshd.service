@@ -1,0 +1,13 @@
+[Unit]
+Description=Dedicated sshd endpoint for Nosvel reverse tunnel
+After=network.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/mkdir -p /run/sshd
+ExecStart=/usr/sbin/sshd -D -f /etc/ssh/sshd_config_nosvel_tunnel
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

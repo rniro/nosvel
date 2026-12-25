@@ -1,0 +1,86 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { areFriends } from "./friends.js";
+
+export type Playlist = { id: string; memberId: string; name: string; itemCount: number; createdAt: string; updatedAt: string };
+export type PlaylistItem = { id: string; trackId: string; title: string; artist: string; album: string; addedAt: string };
+
+type Row = { id: string; member_id: string; name: string; created_at: string; updated_at: string };
+
+export function listPlaylists(db: DatabaseSync, memberId: string): Playlist[] {
+  const rows = db
+    .prepare(
+      `SELECT p.id, p.member_id, p.name, p.created_at, p.updated_at,
+       (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id) AS item_count
+       FROM playlists p WHERE p.member_id = ? AND p.deleted_at IS NULL ORDER BY p.created_at DESC, p.rowid DESC`,
+    )
+    .all(memberId) as (Row & { item_count: number })[];
+  return rows.map((r) => ({ id: r.id, memberId: r.member_id, name: r.name, itemCount: Number(r.item_count), createdAt: r.created_at, updatedAt: r.updated_at }));
+}
+
+export function getPlaylist(db: DatabaseSync, playlistId: string): Playlist | null {
+  const r = db
+    .prepare(
+      `SELECT p.id, p.member_id, p.name, p.created_at, p.updated_at,
+       (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id) AS item_count
+       FROM playlists p WHERE p.id = ? AND p.deleted_at IS NULL`,
+    )
+    .get(playlistId) as (Row & { item_count: number }) | undefined;
+  return r ? { id: r.id, memberId: r.member_id, name: r.name, itemCount: Number(r.item_count), createdAt: r.created_at, updatedAt: r.updated_at } : null;
+}
+
+export function canViewPlaylist(db: DatabaseSync, viewerId: string, playlist: Playlist): boolean {
+  return playlist.memberId === viewerId || areFriends(db, viewerId, playlist.memberId);
+}
+
+export function createPlaylist(db: DatabaseSync, memberId: string, rawName: string): { ok: true; id: string } | { ok: false; reason: string } {
+  const name = rawName.trim();
+  if (name.length < 1 || name.length > 60) return { ok: false, reason: "プレイリスト名は1〜60文字にしてください" };
+  const count = (db.prepare("SELECT COUNT(*) AS n FROM playlists WHERE member_id = ? AND deleted_at IS NULL").get(memberId) as { n: number }).n;
+  if (Number(count) >= 50) return { ok: false, reason: "プレイリストは50個までです" };
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  db.prepare("INSERT INTO playlists (id, member_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(id, memberId, name, now, now);
+  return { ok: true, id };
+}
+
+export function renamePlaylist(db: DatabaseSync, memberId: string, playlistId: string, rawName: string): boolean {
+  const name = rawName.trim();
+  if (name.length < 1 || name.length > 60) return false;
+  const res = db.prepare("UPDATE playlists SET name = ?, updated_at = ? WHERE id = ? AND member_id = ? AND deleted_at IS NULL").run(name, new Date().toISOString(), playlistId, memberId);
+  return Number(res.changes) === 1;
+}
+
+export function deletePlaylist(db: DatabaseSync, memberId: string, playlistId: string): boolean {
+  const res = db.prepare("UPDATE playlists SET deleted_at = ? WHERE id = ? AND member_id = ? AND deleted_at IS NULL").run(new Date().toISOString(), playlistId, memberId);
+  return Number(res.changes) === 1;
+}
+
+export function listPlaylistItems(db: DatabaseSync, playlistId: string): PlaylistItem[] {
+  const rows = db
+    .prepare(
+      `SELECT i.id, i.track_id, t.title, t.artist, t.album, i.added_at
+       FROM playlist_items i JOIN added_tracks t ON t.id = i.track_id
+       WHERE i.playlist_id = ? ORDER BY i.added_at DESC, i.rowid DESC`,
+    )
+    .all(playlistId) as { id: string; track_id: string; title: string; artist: string; album: string; added_at: string }[];
+  return rows.map((r) => ({ id: r.id, trackId: r.track_id, title: r.title, artist: r.artist, album: r.album, addedAt: r.added_at }));
+}
+
+export function addPlaylistItem(db: DatabaseSync, memberId: string, playlistId: string, trackId: string): boolean {
+  const pl = db.prepare("SELECT id FROM playlists WHERE id = ? AND member_id = ? AND deleted_at IS NULL").get(playlistId, memberId);
+  if (!pl) return false;
+  const track = db.prepare("SELECT id FROM added_tracks WHERE id = ? AND member_id = ?").get(trackId, memberId);
+  if (!track) return false;
+  const res = db.prepare("INSERT OR IGNORE INTO playlist_items (id, playlist_id, track_id, added_at) VALUES (?, ?, ?, ?)").run(randomUUID(), playlistId, trackId, new Date().toISOString());
+  if (Number(res.changes) > 0) db.prepare("UPDATE playlists SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), playlistId);
+  return Number(res.changes) > 0;
+}
+
+export function removePlaylistItem(db: DatabaseSync, memberId: string, playlistId: string, itemId: string): boolean {
+  const pl = db.prepare("SELECT id FROM playlists WHERE id = ? AND member_id = ? AND deleted_at IS NULL").get(playlistId, memberId);
+  if (!pl) return false;
+  const res = db.prepare("DELETE FROM playlist_items WHERE id = ? AND playlist_id = ?").run(itemId, playlistId);
+  if (Number(res.changes) > 0) db.prepare("UPDATE playlists SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), playlistId);
+  return Number(res.changes) > 0;
+}

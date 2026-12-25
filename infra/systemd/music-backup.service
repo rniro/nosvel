@@ -1,0 +1,10 @@
+[Unit]
+Description=Encrypted metadata backup for the music server
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/music-backup.env
+ExecStart=/opt/music-community/infra/scripts/backup.sh
+Nice=10

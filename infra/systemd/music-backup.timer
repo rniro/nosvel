@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily metadata backup for the music server
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

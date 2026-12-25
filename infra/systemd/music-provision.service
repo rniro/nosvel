@@ -1,0 +1,6 @@
+[Unit]
+Description=Provision music member storage
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/music-community/infra/scripts/provision-worker.py /opt/music-community/infra/compose/data/provision

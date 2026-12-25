@@ -1,0 +1,24 @@
+[Unit]
+Description=Nosvel remote YouTube download worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nosvel-dl
+Group=nosvel-dl
+EnvironmentFile=/etc/nosvel-downloader.env
+Environment=PATH=/opt/nosvel-downloader/node/bin:/opt/nosvel-downloader/venv/bin:/usr/bin:/bin
+ExecStart=/opt/nosvel-downloader/venv/bin/python /opt/nosvel-downloader/download_worker.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/nosvel-downloader
+MemoryMax=500M
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

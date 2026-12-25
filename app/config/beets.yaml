@@ -1,0 +1,38 @@
+directory: /tmp/beets_out
+library: /tmp/beets_temp.db
+
+import:
+  copy: no
+  move: yes
+  write: yes
+  quiet: yes
+  quiet_fallback: skip
+  timid: no
+  log: /tmp/beets.log
+
+paths:
+  default: $albumartist/$album%aunique{}/$track - $title
+  singleton: $artist/Singles/$title
+  comp: Compilations/$album%aunique{}/$track - $title
+
+plugins:
+  - fetchart
+  - embedart
+
+match:
+  strong_rec_thresh: 0.15
+
+fetchart:
+  auto: yes
+  minwidth: 500
+  maxwidth: 1500
+  enforce_ratio: yes
+  sources:
+    - coverart
+    - itunes
+    - deezer
+    - albumart
+
+embedart:
+  auto: yes
+  ifempty: no

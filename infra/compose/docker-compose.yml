@@ -1,0 +1,82 @@
+name: music-community
+
+services:
+  navidrome:
+    image: deluan/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4533:4533"
+    volumes:
+      - type: bind
+        source: /srv/music
+        target: /music
+        read_only: true
+        bind:
+          propagation: rshared
+      - ./data/navidrome:/data
+    environment:
+      ND_MUSICFOLDER: /music
+      ND_PORT: "4533"
+      ND_BASEURL: "/music"
+      ND_SCANSCHEDULE: "1h"
+      ND_LOGLEVEL: info
+      ND_ENABLESHARING: "false"
+      ND_ENABLEINSIGHTSCOLLECTOR: "false"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  simplex:
+    build: ../simplex
+    platform: linux/amd64
+    restart: unless-stopped
+    tty: true
+    stdin_open: true
+    command: ["-p", "5225", "--create-bot-display-name", "Nosvel"]
+    volumes:
+      - ./data/simplex:/root/.simplex
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  app:
+    build: ../../app
+    user: "1012:1003"
+    restart: unless-stopped
+    env_file: ../../.env
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./data/app:/data
+      - ./data/provision:/provision
+      - ./data/alerts:/alerts
+      - type: bind
+        source: /srv/music
+        target: /music
+        bind:
+          propagation: rshared
+    environment:
+      MEMBER_MUSIC_ROOT: /music/member
+      HOME: /tmp
+      SIMPLEX_WS_URL: ws://simplex:5226
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp/work:size=2g,mode=1777
+    depends_on:
+      - navidrome
+      - simplex
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/share/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

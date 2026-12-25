@@ -1,0 +1,13 @@
+[Unit]
+Description=Nosvel reverse SSH tunnel to edge
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+ExecStart=/usr/bin/ssh -N -T -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=15 -i /home/ubuntu/.ssh/id_ed25519_nosvel_tunnel -p 22222 -R 127.0.0.1:18081:127.0.0.1:8081 -R 127.0.0.1:14533:127.0.0.1:4533 -R 127.0.0.1:12222:127.0.0.1:22 nosvel-tunnel@edge.example.com
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

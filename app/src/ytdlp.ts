@@ -1,0 +1,274 @@
+import { execFile } from "node:child_process";
+
+export type Candidate = {
+  url: string;
+  title: string;
+  uploader: string;
+  durationSec: number;
+  videoId?: string;
+  thumbnail?: string;
+  channelVerified?: boolean;
+  viewCount?: number;
+  description?: string;
+  releaseDate?: string;
+  channelId?: string;
+  channelUrl?: string;
+};
+export type RunFn = (bin: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
+
+const YOUTUBE_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "music.youtube.com",
+  "youtu.be",
+  "www.youtu.be",
+  "youtube-nocookie.com",
+  "www.youtube-nocookie.com",
+]);
+
+export function isYoutubeVideoUrl(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (!isYoutubeUrl(raw)) return false;
+  const host = url.hostname.toLowerCase();
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    return /^\/[A-Za-z0-9_-]{11}\/?$/.test(url.pathname);
+  }
+  if (url.pathname === "/watch") {
+    const v = url.searchParams.get("v");
+    return Boolean(v && /^[A-Za-z0-9_-]{11}$/.test(v));
+  }
+  if (url.pathname.startsWith("/shorts/")) {
+    return /^\/shorts\/[A-Za-z0-9_-]{11}\/?$/.test(url.pathname);
+  }
+  return false;
+}
+
+export function isYoutubeUrl(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  if (url.username || url.password) return false;
+  return YOUTUBE_HOSTS.has(url.hostname.toLowerCase());
+}
+
+export const defaultRun: RunFn = (bin, args) =>
+  new Promise((resolve, reject) => {
+    execFile(bin, args, { maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) reject(new Error(`${bin} failed: ${err.message}\n${stderr}`));
+      else resolve({ stdout, stderr });
+    });
+  });
+
+function releaseDateOf(e: Record<string, unknown>): string | undefined {
+  const ts = typeof e.release_timestamp === "number" ? e.release_timestamp : typeof e.timestamp === "number" ? e.timestamp : null;
+  if (ts !== null && ts > 0) return new Date(ts * 1000).toISOString().slice(0, 10);
+  if (typeof e.upload_date === "string" && /^\d{8}$/.test(e.upload_date)) {
+    return `${e.upload_date.slice(0, 4)}-${e.upload_date.slice(4, 6)}-${e.upload_date.slice(6, 8)}`;
+  }
+  return undefined;
+}
+
+function thumbnailOf(e: Record<string, unknown>, videoId: string | undefined): string | undefined {
+  const thumbs = Array.isArray(e.thumbnails) ? (e.thumbnails as Record<string, unknown>[]) : [];
+  let best: { url: string; width: number } | null = null;
+  for (const t of thumbs) {
+    if (typeof t.url !== "string" || !t.url) continue;
+    const width = typeof t.width === "number" ? t.width : 0;
+    if (!best || width > best.width) best = { url: t.url, width };
+  }
+  if (best) return best.url;
+  return videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : undefined;
+}
+
+function toCandidate(e: Record<string, unknown>): Candidate {
+  const id = typeof e.id === "string" ? e.id : "";
+  const videoId = /^[A-Za-z0-9_-]{11}$/.test(id) ? id : undefined;
+  const candidate: Candidate = {
+    url: String(e.url ?? e.webpage_url ?? `https://www.youtube.com/watch?v=${e.id}`),
+    title: String(e.title ?? "(no title)"),
+    uploader: String(e.uploader ?? e.channel ?? ""),
+    durationSec: Number(e.duration ?? 0) || 0,
+  };
+  const thumbnail = thumbnailOf(e, videoId);
+  if (thumbnail) candidate.thumbnail = thumbnail;
+  if (videoId) candidate.videoId = videoId;
+  if (e.channel_is_verified === true) candidate.channelVerified = true;
+  if (typeof e.view_count === "number") candidate.viewCount = e.view_count;
+  if (typeof e.description === "string" && e.description.trim()) candidate.description = e.description;
+  if (typeof e.channel_id === "string" && e.channel_id) candidate.channelId = e.channel_id;
+  if (typeof e.channel_url === "string" && /^https?:\/\//i.test(e.channel_url)) candidate.channelUrl = e.channel_url;
+  const releaseDate = releaseDateOf(e);
+  if (releaseDate) candidate.releaseDate = releaseDate;
+  return candidate;
+}
+
+export function parseCandidates(stdout: string): Candidate[] {
+  const data = JSON.parse(stdout) as { entries?: Record<string, unknown>[] };
+  return (data.entries ?? []).map(toCandidate);
+}
+
+export function normalizeYoutubeChannelInput(raw: string): string | null {
+  let input = raw.trim();
+  if (!input) return null;
+  if (/^@[A-Za-z0-9._-]+$/.test(input)) input = `https://www.youtube.com/${input}`;
+  else if (/^UC[A-Za-z0-9_-]{22}$/.test(input)) input = `https://www.youtube.com/channel/${input}`;
+  else if (!/^https?:\/\//i.test(input) && /^(www\.|m\.)?youtube\.com\//i.test(input)) input = `https://${input}`;
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    return null;
+  }
+  if (!isYoutubeUrl(input)) return null;
+  if (!["youtube.com", "www.youtube.com", "m.youtube.com"].includes(url.hostname.toLowerCase())) return null;
+  const pathname = url.pathname.replace(/\/+$/, "");
+  const base = pathname.endsWith("/videos") ? pathname.slice(0, -"/videos".length) : pathname;
+  if (!/^(\/channel\/UC[A-Za-z0-9_-]{22}|\/@[A-Za-z0-9._-]+|\/c\/[^/]+|\/user\/[^/]+)$/.test(base)) return null;
+  return `https://www.youtube.com${base}/videos`;
+}
+
+export const CHANNEL_FETCH_LIMIT = 2000;
+export const MAX_PLAYLIST_ITEMS = 20;
+export type ArtistCandidate = { id: string; name: string; channelUrl: string };
+export type AlbumCandidate = { id: string; name: string; browseUrl: string; trackCount?: number };
+
+export type ChannelFetchResult = {
+  title: string;
+  channelUrl: string;
+  items: Candidate[];
+  truncated: boolean;
+};
+
+export function createYtDlp(opts: { run?: RunFn; bin?: string } = {}) {
+  const run = opts.run ?? defaultRun;
+  const bin = opts.bin ?? "yt-dlp";
+  return {
+    async search(query: string, limit = 20): Promise<Candidate[]> {
+      const url = `https://music.youtube.com/search?q=${encodeURIComponent(query)}&sp=EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D`;
+      const { stdout } = await run(bin, [
+        "--flat-playlist",
+        "--dump-single-json",
+        "--no-warnings",
+        "--playlist-end",
+        String(limit),
+        url,
+      ]);
+      const data = JSON.parse(stdout) as { entries?: Record<string, unknown>[] };
+      return (data.entries ?? [])
+        .filter((e) => e.ie_key === "Youtube" && typeof e.id === "string" && /^[A-Za-z0-9_-]{11}$/.test(e.id))
+        .map((e) => ({
+          url: `https://www.youtube.com/watch?v=${e.id}`,
+          title: String(e.title ?? "(no title)"),
+          uploader: String(e.channel ?? e.uploader ?? ""),
+          durationSec: 0,
+          videoId: String(e.id),
+        }))
+        .slice(0, limit);
+    },
+    async fetchChannel(channelUrl: string, limit = CHANNEL_FETCH_LIMIT): Promise<ChannelFetchResult> {
+      const normalized = normalizeYoutubeChannelInput(channelUrl);
+      if (!normalized) throw new Error("チャンネル URL が不正です");
+      const { stdout } = await run(bin, [
+        "--flat-playlist",
+        "--dump-single-json",
+        "--no-warnings",
+        "--playlist-end",
+        String(limit),
+        normalized,
+      ]);
+      const data = JSON.parse(stdout) as {
+        title?: unknown;
+        channel?: unknown;
+        uploader?: unknown;
+        entries?: Record<string, unknown>[];
+      };
+      const entries = (data.entries ?? []).filter((e) => e && typeof e === "object" && e.id);
+      const items = entries
+        .map(toCandidate)
+        .filter((c) => isYoutubeVideoUrl(c.url) && c.title !== "[Private video]" && c.title !== "[Deleted video]");
+      return {
+        title: String(data.channel ?? data.uploader ?? data.title ?? normalized),
+        channelUrl: normalized,
+        items,
+        truncated: entries.length >= limit,
+      };
+    },
+    async searchArtists(query: string, limit = 8): Promise<ArtistCandidate[]> {
+      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAg%253D%253D`;
+      const { stdout } = await run(bin, ["--flat-playlist", "--dump-single-json", "--no-warnings", "--playlist-end", String(limit), url]);
+      const data = JSON.parse(stdout) as { entries?: Record<string, unknown>[] };
+      const out: ArtistCandidate[] = [];
+      const seen = new Set<string>();
+      for (const e of data.entries ?? []) {
+        if (e.ie_key !== "YoutubeTab") continue;
+        const rawUrl = typeof e.url === "string" ? e.url : "";
+        if (!/^https:\/\/www\.youtube\.com\/channel\/[A-Za-z0-9_-]+/.test(rawUrl)) continue;
+        const id = typeof e.id === "string" ? e.id : rawUrl.split("/channel/")[1]?.split(/[/?]/)[0] ?? "";
+        if (!id || seen.has(id)) continue;
+        const name = String(e.title ?? e.channel ?? e.uploader ?? id);
+        if (/\s*-\s*Topic$/i.test(name)) continue;
+        seen.add(id);
+        out.push({ id, name, channelUrl: `https://www.youtube.com/channel/${id}` });
+        if (out.length >= limit) break;
+      }
+      return out;
+    },
+    async searchAlbums(query: string, limit = 5): Promise<AlbumCandidate[]> {
+      const url = `https://music.youtube.com/search?q=${encodeURIComponent(query)}`;
+      const { stdout } = await run(bin, ["--flat-playlist", "--dump-single-json", "--no-warnings", "--playlist-end", "30", url]);
+      const data = JSON.parse(stdout) as { entries?: Record<string, unknown>[] };
+      const ids: string[] = [];
+      for (const e of data.entries ?? []) {
+        const id = typeof e.id === "string" ? e.id : "";
+        const rawUrl = typeof e.url === "string" ? e.url : "";
+        if (id.startsWith("MPREb_") && rawUrl.includes("/browse/MPREb_") && !ids.includes(id)) ids.push(id);
+        if (ids.length >= limit) break;
+      }
+      const settled = await Promise.allSettled(ids.map(async (id) => {
+        const browseUrl = `https://music.youtube.com/browse/${id}`;
+        const res = await run(bin, ["--flat-playlist", "--dump-single-json", "--no-warnings", "--playlist-end", "1", browseUrl]);
+        const info = JSON.parse(res.stdout) as { title?: unknown; playlist_count?: unknown; entries?: unknown[] };
+        const trackCount = typeof info.playlist_count === "number" ? info.playlist_count : Array.isArray(info.entries) ? info.entries.length : undefined;
+        return { id, name: String(info.title ?? id), browseUrl, ...(trackCount !== undefined ? { trackCount } : {}) };
+      }));
+      const out: AlbumCandidate[] = [];
+      for (const s of settled) if (s.status === "fulfilled") out.push(s.value);
+      return out;
+    },
+    async fetchAlbum(browseUrl: string, limit = 500): Promise<ChannelFetchResult> {
+      if (!/^https:\/\/music\.youtube\.com\/browse\/MPREb_[A-Za-z0-9_-]+$/.test(browseUrl)) throw new Error("アルバム URL が不正です");
+      const { stdout } = await run(bin, ["--flat-playlist", "--dump-single-json", "--no-warnings", "--playlist-end", String(limit), browseUrl]);
+      const data = JSON.parse(stdout) as { title?: unknown; entries?: Record<string, unknown>[] };
+      const entries = (data.entries ?? []).filter((e) => e && typeof e === "object" && e.id);
+      const items = entries.map(toCandidate).filter((c) => isYoutubeVideoUrl(c.url));
+      return { title: String(data.title ?? browseUrl), channelUrl: browseUrl, items, truncated: entries.length >= limit };
+    },
+    async download(url: string, workDir: string, o: { playlist?: boolean } = {}): Promise<void> {
+      await run(bin, [
+        ...(o.playlist ? ["--playlist-end", String(MAX_PLAYLIST_ITEMS)] : ["--no-playlist"]),
+        "--js-runtimes", "node",
+        "-f", "bestaudio[ext=m4a]/bestaudio",
+        "-x",
+        "--audio-format", "m4a",
+        "--audio-quality", "0",
+        "--embed-metadata",
+        "--write-thumbnail",
+        "--write-info-json",
+        "--convert-thumbnails", "jpg",
+        "--parse-metadata", "title:%(artist)s - %(title)s",
+        "-o", `${workDir}/raw.%(ext)s`,
+        url,
+      ]);
+    },
+  };
+}
