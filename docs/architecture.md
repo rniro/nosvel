@@ -13,7 +13,7 @@ Nosvel Music Community Server は、身内向けの音楽コミュニティを�
 - nginx が HTTPS（443）と HTTP（80 から HTTPS へのリダイレクト）を提供し、ポータルをトンネル経由の app（127.0.0.1:18081）、Navidrome をトンネル経由の 127.0.0.1:14533 へプロキシする。
 - レート制限は `/etc/nginx/conf.d/ratelimit.conf`、ポータルと Navidrome の vhost は `/etc/nginx/sites-available/nosvel.conf`、SMB の stream は `/etc/nginx/stream.d/smb-music.conf` を使う。旧ドメインは `infra/nginx/*.conf` の設定で 301 リダイレクトする。
 - TCP stream で SFTP 用の 2222 を VM の sshd:22 へ、SMB 用の 445 と 4455 を VM の smbd:445 へ転送する。HTTP は nginx が TLS、HSTS、セキュリティヘッダー、CSP、アクセスログ、レート制限を担当する。
-- バックアップのオフサイトミラーでは、edge の `backup-mirror-pull.timer` が `/usr/local/sbin/nosvel-backup-mirror.sh` を定期実行し、VM の暗号化バックアップを `/var/backups/nosvel` へ rsync する。さらに `backup-b2-upload.timer` が `/usr/local/sbin/nosvel-backup-b2.sh` を定期実行し、暗号化済みファイルを Backblaze B2 のプライベートバケットへ `rclone copy` する。B2 の認証情報は edge の deploy ホーム配下にモード 600 で置き、リポジトリには保存しない。
+- バックアップのオフサイトミラーでは、edge の `backup-mirror-pull.timer` が `/usr/local/sbin/nosvel-backup-mirror.sh` を定期実行し、VM の暗号化バックアップを `/var/backups/nosvel` へ rsync する。
 
 ### VM（edge からは逆SSHトンネルの loopback 経由）
 
@@ -72,7 +72,7 @@ Compose 定義は `/opt/music-community/infra/compose/docker-compose.yml` にあ
 ### バックアップと通知
 
 - VM のタイマーが app と Navidrome の SQLite DB を暗号化バックアップする。失敗時はアラートファイルを書き、app が管理者へ SimpleX 通知する。
-- edge のタイマーが暗号化バックアップだけをオフサイトへコピーし、さらに別タイマーが Backblaze B2 のプライベートバケットへ暗号化ファイルをアップロードする。ローカル、edge、B2 のいずれも復号にはオフラインの GPG 秘密鍵が必要になる。
+- edge のタイマーが暗号化バックアップだけをオフサイトへコピーし、ローカル、edge のいずれも復号にはオフラインの GPG 秘密鍵が必要になる。
 - SimpleX bot は登録完了、ログインリンク、アップロードや追加の完了、パスワード・ユーザー名・SMB パスワード変更、エラー通知を送る。メンバーからのメッセージには返信しない。
 
 ## セキュリティ境界
