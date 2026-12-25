@@ -108,12 +108,12 @@ describe("portal", () => {
     const js = await jsRes.text();
     expect(js).not.toContain("eval(");
     expect(js).not.toMatch(/\son[a-z]+=/i);
-    const enJsRes = await app.request("/share/assets/portal.js", { headers: { cookie: "mc_lang=en" } });
-    expect(enJsRes.headers.get("vary")).toContain("Cookie");
-    const enJs = await enJsRes.text();
-    expect(enJs).toContain('"Passkey login failed"');
-    expect(enJs).toContain('"Uploading..."');
-    expect(enJs).not.toContain("パスキーログインに失敗しました");
+    const zhJsRes = await app.request("/share/assets/portal.js", { headers: { cookie: "mc_lang=zh" } });
+    expect(zhJsRes.headers.get("vary")).toContain("Cookie");
+    const zhJs = await zhJsRes.text();
+    expect(zhJs).toContain('"通行密钥登录失败"');
+    expect(zhJs).toContain('"上传中..."');
+    expect(zhJs).not.toContain("パスキーログインに失敗しました");
     for (const path of ["/share/login", "/share/join"]) {
       const pageHtml = await (await app.request(path)).text();
       expect(pageHtml).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i);
@@ -166,29 +166,29 @@ describe("portal", () => {
 
   it("switches language via cookie, localizes HTML, and sets RTL direction", async () => {
     const { app } = setup();
-    const sw = await app.request("/share/lang/en?next=%2Fshare");
+    const sw = await app.request("/share/lang/zh?next=%2Fshare");
     expect(sw.status).toBe(303);
     expect(sw.headers.get("location")).toBe("/share");
     const setCookie = sw.headers.get("set-cookie")!;
-    expect(setCookie).toContain("mc_lang=en");
+    expect(setCookie).toContain("mc_lang=zh");
     expect(setCookie).toContain("Path=/share");
     const cookie = setCookie.split(";")[0];
     const page = await app.request("/share", { headers: { cookie } });
     const html = await page.text();
-    expect(html).toContain('<html lang="en" dir="ltr">');
+    expect(html).toContain('<html lang="zh" dir="ltr">');
     expect(html).toContain('class="lang-switch"');
     expect(html).not.toContain("メンバー限定の音楽コミュニティ");
     const ar = await app.request("/share", { headers: { cookie: "mc_lang=ar" } });
     expect(await ar.text()).toContain('<html lang="ar" dir="rtl">');
     const login = await app.request("/share/login", { headers: { cookie } });
     expect(await login.text()).not.toContain("ユーザー名");
-    const crlf = await app.request("/share/lang/en?next=%2Fshare%0D%0AX-Injected%3A%20yes");
+    const crlf = await app.request("/share/lang/zh?next=%2Fshare%0D%0AX-Injected%3A%20yes");
     expect(crlf.status).toBe(303);
     expect(crlf.headers.get("location")).toBe("/share");
     const bad = await app.request("/share/lang/xx");
     expect(bad.status).toBe(303);
     expect(bad.headers.get("location")).toBe("/share");
-    const unsafe = await app.request("/share/lang/en?next=https%3A%2F%2Fevil.com");
+    const unsafe = await app.request("/share/lang/zh?next=https%3A%2F%2Fevil.com");
     expect(unsafe.headers.get("location")).toBe("/share");
   });
 

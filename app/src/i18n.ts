@@ -1,32 +1,23 @@
 import { TRANSLATIONS } from "./i18nData.js";
 
 export type Lang =
-  | "en" | "zh" | "es" | "fr" | "ar" | "hi" | "bn" | "pt" | "ru" | "ja"
-  | "de" | "id" | "ur" | "ko" | "sw" | "tr" | "it" | "fa" | "vi" | "ta";
+  | "ja" | "zh" | "ko" | "tr" | "vi" | "id" | "hi" | "bn" | "ta" | "ar" | "fa" | "ur";
 
 export type LanguageInfo = { code: Lang; label: string; rtl?: boolean };
 
 export const LANGUAGES: LanguageInfo[] = [
-  { code: "en", label: "English" },
+  { code: "ja", label: "日本語" },
   { code: "zh", label: "中文" },
-  { code: "es", label: "Español" },
-  { code: "fr", label: "Français" },
-  { code: "ar", label: "العربية", rtl: true },
+  { code: "ko", label: "한국어" },
+  { code: "tr", label: "Türkçe" },
+  { code: "vi", label: "Tiếng Việt" },
+  { code: "id", label: "Bahasa Indonesia" },
   { code: "hi", label: "हिन्दी" },
   { code: "bn", label: "বাংলা" },
-  { code: "pt", label: "Português" },
-  { code: "ru", label: "Русский" },
-  { code: "ja", label: "日本語" },
-  { code: "de", label: "Deutsch" },
-  { code: "id", label: "Bahasa Indonesia" },
-  { code: "ur", label: "اردو", rtl: true },
-  { code: "ko", label: "한국어" },
-  { code: "sw", label: "Kiswahili" },
-  { code: "tr", label: "Türkçe" },
-  { code: "it", label: "Italiano" },
-  { code: "fa", label: "فارسی", rtl: true },
-  { code: "vi", label: "Tiếng Việt" },
   { code: "ta", label: "தமிழ்" },
+  { code: "ar", label: "العربية", rtl: true },
+  { code: "fa", label: "فارسی", rtl: true },
+  { code: "ur", label: "اردو", rtl: true },
 ];
 
 const LANG_CODES = new Set<string>(LANGUAGES.map((l) => l.code));

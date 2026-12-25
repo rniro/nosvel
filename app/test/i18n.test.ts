@@ -2,12 +2,12 @@ import { describe, it, expect } from "vitest";
 import { LANGUAGES, decorateHtml, dirFor, isLang, langFromRequest, translateHtml } from "../src/i18n.js";
 
 describe("i18n", () => {
-  it("includes all 20 requested languages and RTL metadata", () => {
+  it("includes only Asian languages and RTL metadata", () => {
     expect(LANGUAGES.map((l) => l.code)).toEqual([
-      "en", "zh", "es", "fr", "ar", "hi", "bn", "pt", "ru", "ja",
-      "de", "id", "ur", "ko", "sw", "tr", "it", "fa", "vi", "ta",
+      "ja", "zh", "ko", "tr", "vi", "id", "hi", "bn", "ta", "ar", "fa", "ur",
     ]);
-    expect(isLang("en")).toBe(true);
+    expect(isLang("zh")).toBe(true);
+    expect(isLang("en")).toBe(false);
     expect(isLang("xx")).toBe(false);
     expect(dirFor("ar")).toBe("rtl");
     expect(dirFor("ur")).toBe("rtl");
@@ -16,9 +16,9 @@ describe("i18n", () => {
   });
 
   it("resolves language from query, cookie, and Accept-Language", () => {
-    expect(langFromRequest(undefined, "fr", "ja-JP")).toBe("fr");
-    expect(langFromRequest("mc_lang=de", undefined, "ja-JP")).toBe("de");
-    expect(langFromRequest(undefined, undefined, "pt-BR,pt;q=0.9,en;q=0.8")).toBe("pt");
+    expect(langFromRequest(undefined, "ko", "ja-JP")).toBe("ko");
+    expect(langFromRequest("mc_lang=ar", undefined, "ja-JP")).toBe("ar");
+    expect(langFromRequest(undefined, undefined, "vi-VN,vi;q=0.9,zh;q=0.8")).toBe("vi");
     expect(langFromRequest(undefined, undefined, undefined)).toBe("ja");
   });
 
@@ -38,7 +38,7 @@ describe("i18n", () => {
     const out = decorateHtml(html, "ar", "/share/add");
     expect(out).toContain('<html lang="ar" dir="rtl">');
     expect(out).toContain('class="lang-switch"');
-    expect(out).toContain("/share/lang/en?next=%2Fshare%2Fadd");
+    expect(out).toContain("/share/lang/zh?next=%2Fshare%2Fadd");
     expect(out).not.toContain(">トップ<");
     expect(out).not.toContain(">曲を追加<");
   });

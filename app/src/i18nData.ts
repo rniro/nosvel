@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
 
-const LANGS = ["en", "zh", "es", "fr", "ar", "hi", "bn", "pt", "ru", "de", "id", "ur", "ko", "sw", "tr", "it", "fa", "vi", "ta"] as const;
+const LANGS = ["zh", "ko", "tr", "vi", "id", "hi", "bn", "ta", "ar", "fa", "ur"] as const;
 
 export const TRANSLATIONS: Record<string, Record<string, string>> = Object.fromEntries(
   LANGS.map((lang) => {
