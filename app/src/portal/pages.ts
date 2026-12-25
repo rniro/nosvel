@@ -4,22 +4,12 @@ import { cpus, freemem, loadavg, totalmem, uptime } from "node:os";
 import QRCode from "qrcode";
 import { announcementHtml } from "../extras.js";
 import { createShortLink, findShortLink } from "../invites.js";
-import { isLang } from "../i18n.js";
 import { page, esc, formatBytes, formatUptime } from "./html.js";
 import { aboutHtml } from "./siteContent.js";
 import type { PortalContext } from "./context.js";
 
 export function registerPages(app: Hono, ctx: PortalContext): void {
   const { deps, verifyAltchaOnce } = ctx;
-
-  app.get("/share/lang/:code", (c) => {
-    const code = c.req.param("code");
-    if (!isLang(code)) return c.redirect("/share", 303);
-    const rawNext = c.req.query("next") ?? "/share";
-    const next = /^\/share(?:[\/?#]|$)/.test(rawNext) && !/[\r\n\0\\]/.test(rawNext) ? rawNext : "/share";
-    c.header("set-cookie", `mc_lang=${code}; Path=/share; Max-Age=31536000; SameSite=Lax; Secure`);
-    return c.redirect(next, 303);
-  });
 
   app.get("/share/status", async (c) => {
     const count = (deps.db.prepare("SELECT COUNT(*) AS n FROM members WHERE status = 'active'").get() as { n: number }).n;

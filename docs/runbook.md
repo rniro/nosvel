@@ -92,7 +92,7 @@ DB を直接編集する場合は必ずバックアップを取得し、影響�
 - ダウンロード追加も同じ `process.py` を使う。完了・失敗は SimpleX へ通知し、失敗した曲は `/share/add` から再追加または非表示にできる。連続追加は直列処理される。
 - Navidrome は 1 時間ごとに自動スキャンし、曲追加・削除・アップロード後にアプリから再スキャンを要求する。反映が遅い場合はジョブ状態と Navidrome のスキャン状態を確認する。
 - `/share/library` は自分の Navidrome ライブラリを検索し、曲詳細で再生と歌詞表示ができる。曲名とアーティストを正規化して一致する重複候補を表示し、不要な曲を削除できる。削除はメンバー領域の実ファイルと歌詞ファイルを対象にし、Navidrome を再スキャンする。
-- 画面の文言は日本語を原文とし、`app/src/i18nData.ts` が `app/src/locales/*.ts` の 19 言語マップを集約する。既存の翻訳は日本語フレーズの部分一致で行うため、短く曖昧な新規文言は追加しない。将来は明示的なキー方式へ移行するのが望ましい。
+- 画面の文言は日本語のみ。旧多言語翻訳データと翻訳処理は削除済み。
 ## バックアップと復元
 - VM のローカルバックアップは `infra/scripts/backup.sh` が `music-backup.timer` で毎日 04:00 に実行する。`/etc/music-backup.env` に `BACKUP_DIR`、`BACKUP_GPG_RECIPIENT`、`DB_DIR`（既定 `/opt/music-community/infra/compose/data`）、必要なら `BACKUP_KEEP_DAYS`（既定 14 日）を設定する。
 - バックアップ対象は app と Navidrome の SQLite DB のみ。`sqlite3 .backup` で取得した `app.db` と `navidrome.db` を tar 化し、GPG で暗号化して `music-YYYYMMDD-HHMMSS.tar.gz.gpg` として保存する。14 日より古いファイルは自動削除される。音源ファイルはバックアップしない。

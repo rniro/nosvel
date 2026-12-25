@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { decorateHtml, langFromRequest } from "./i18n.js";
 import { registerPortalExtras } from "./extras.js";
 import { createPortalContext, type PortalDeps } from "./portal/context.js";
 import { page } from "./portal/html.js";
@@ -66,16 +65,9 @@ export function createPortalApp(deps: PortalDeps): Hono {
     await next();
     const contentType = c.res.headers.get("content-type") ?? "";
     if (!contentType.includes("text/html")) return;
-    const lang = langFromRequest(c.req.header("cookie"), c.req.query("lang"), c.req.header("accept-language"));
-    const url = new URL(c.req.url);
-    url.searchParams.delete("lang");
-    const nextPath = url.pathname + (url.search || "");
-    const original = await c.res.text();
-    const html = decorateHtml(original, lang, nextPath);
     const headers = new Headers(c.res.headers);
-    headers.delete("content-length");
     headers.set("content-security-policy", CSP);
-    c.res = new Response(html, { status: c.res.status, headers });
+    c.res = new Response(c.res.body, { status: c.res.status, headers });
   });
 
   registerPages(app, ctx);

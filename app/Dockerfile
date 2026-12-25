@@ -19,7 +19,6 @@ RUN echo "rebuild $NOSVEL_CACHEBUST"
 COPY tsconfig.json ./
 COPY src ./src
 COPY scripts ./scripts
-COPY locales-data ./locales-data
 COPY config ./config
 COPY public ./public
 RUN pnpm build
