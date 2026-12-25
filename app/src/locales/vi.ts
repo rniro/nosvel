@@ -583,4 +583,6 @@ export const vi: Record<string, string> = {
     "本サービスは個人向けの音楽ロッカーとして運営しており、音源の公開・再配布・販売を目的としません。": "Dịch vụ này được vận hành như một tủ khóa nhạc cá nhân và không nhằm mục đích công bố, phân phối lại hoặc bán nguồn âm thanh.",
     "Nosvel運営": "Vận hành Nosvel",
     "管理者のSimpleX連絡先": "Liên hệ SimpleX của quản trị viên",
+    "本文へスキップ": "Chuyển đến nội dung chính",
+    "メインメニュー": "Menu chính",
 } as const;

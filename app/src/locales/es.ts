@@ -583,4 +583,6 @@ export const es: Record<string, string> = {
     "本サービスは個人向けの音楽ロッカーとして運営しており、音源の公開・再配布・販売を目的としません。": "Este servicio se opera como un casillero musical personal y no está destinado a la publicación, redistribución o venta de pistas de audio.",
     "Nosvel運営": "Operaciones de Nosvel",
     "管理者のSimpleX連絡先": "Contacto de SimpleX del administrador",
+    "本文へスキップ": "Saltar al contenido principal",
+    "メインメニュー": "Menú principal",
 } as const;

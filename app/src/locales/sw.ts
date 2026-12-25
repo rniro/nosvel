@@ -583,4 +583,6 @@ export const sw: Record<string, string> = {
     "本サービスは個人向けの音楽ロッカーとして運営しており、音源の公開・再配布・販売を目的としません。": "Huduma hii inaendeshwa kama kabati la muziki la kibinafsi na haikusudiwi kwa uchapishaji, usambazaji upya, au uuzaji wa vyanzo vya sauti.",
     "Nosvel運営": "Uendeshaji wa Nosvel",
     "管理者のSimpleX連絡先": "Mawasiliano ya SimpleX ya Msimamizi",
+    "本文へスキップ": "Ruka hadi maudhui makuu",
+    "メインメニュー": "Menyu kuu",
 } as const;
