@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 AUDIO_EXTS = {".m4a", ".mp3", ".opus", ".flac", ".ogg", ".webm", ".wav"}
@@ -57,6 +58,46 @@ def clean_title(title: str) -> str:
 
 def normalize_name(s: str) -> str:
     return re.sub(r"[^0-9a-zぁ-んァ-ヶ一-龠]+", "", (s or "").lower())
+
+
+VERSION_CONTEXT_RE = re.compile(
+    r"(?:[（(\[【][^）)\]】]*(?:remix|re-mix|mix|cover|live|acoustic|instrumental|off vocal|karaoke|nightcore|slowed|reverb|sped up|speed up|bootleg|mashup|edit|rework|flip|extended|radio edit|club mix|dub)[^）)\]】]*[）)\]】]"
+    r"|(?:^|\s)[-–—]\s*[^-–—]{0,40}\b(?:remix|cover|live|acoustic|instrumental|off vocal|karaoke|nightcore|slowed|sped up|speed up|bootleg|mashup|edit|rework|flip|extended|radio edit|club mix|dub)\b"
+    r"|リミックス|カバー|歌ってみた|弾いてみた|ライブ|インスト|アコースティック|オフボーカル|covered by|cover ver|live ver)",
+    re.I,
+)
+
+
+def detect_version(text: str) -> str:
+    t = unicodedata.normalize("NFKC", text or "")
+    if not VERSION_CONTEXT_RE.search(t):
+        return ""
+    if re.search(r"remix|re-mix|リミックス|mashup|bootleg|rework|flip|club mix|dub mix|extended mix|radio edit|nightcore|slowed|sped up|speed up|reverb|edit", t, re.I):
+        return "Remix"
+    if re.search(r"cover|カバー|歌ってみた|弾いてみた|covered by|cover ver", t, re.I):
+        return "Cover"
+    if re.search(r"\blive\b|ライブ|live ver", t, re.I):
+        return "Live"
+    if re.search(r"acoustic|アコースティック|instrumental|インスト|off vocal|オフボーカル|karaoke", t, re.I):
+        return "Instrumental"
+    return "Alternate"
+
+
+def primary_artist(value: str) -> str:
+    s = unicodedata.normalize("NFKC", value or "").strip()
+    if not s:
+        return ""
+    parts = re.split(r"\s*(?:[,，、]|\bfeat\.?\b|\bft\.?\b)\s*", s, maxsplit=1, flags=re.I)
+    return (parts[0] or s).strip()
+
+
+def canonical_album(album: str, version_label: str = "") -> str:
+    value = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", album or "").strip())
+    if not value:
+        value = "YouTube Singles"
+    if version_label and version_label.lower() not in value.lower():
+        value = f"{value} ({version_label})"
+    return value
 
 
 def derive_metadata(info: dict, raw_stem: str) -> dict:
@@ -134,7 +175,7 @@ def run_beets(work: Path, config: str, raw: Path) -> Path | None:
 
 
 def read_meta(path: Path) -> dict:
-    out = {"title": "", "artist": "", "album": "", "date": "", "genre": "", "track": ""}
+    out = {"title": "", "artist": "", "album": "", "albumartist": "", "date": "", "genre": "", "track": ""}
     try:
         from mutagen import File as MFile
         audio = MFile(str(path), easy=True)
@@ -142,7 +183,7 @@ def read_meta(path: Path) -> dict:
             audio = MFile(str(path))
         if audio is None:
             return out
-        for key, field in (("title", "title"), ("artist", "artist"), ("album", "album"), ("date", "date"), ("genre", "genre"), ("tracknumber", "track")):
+        for key, field in (("title", "title"), ("artist", "artist"), ("album", "album"), ("albumartist", "albumartist"), ("date", "date"), ("genre", "genre"), ("tracknumber", "track")):
             v = audio.get(key)
             if isinstance(v, list) and v:
                 out[field] = str(v[0]).strip()
@@ -239,7 +280,7 @@ def read_tags(path: Path):
 
 
 def set_tags(path: Path, title: str, artist: str, album: str,
-             date: str = "", genre: str = "", track: str = ""):
+             date: str = "", genre: str = "", track: str = "", albumartist: str = ""):
     try:
         from mutagen import File as MFile
         audio = MFile(str(path), easy=True)
@@ -250,7 +291,7 @@ def set_tags(path: Path, title: str, artist: str, album: str,
         audio["title"] = [title]
         audio["artist"] = [artist]
         audio["album"] = [album]
-        audio["albumartist"] = [artist]
+        audio["albumartist"] = [albumartist or artist]
         if date:
             audio["date"] = [date]
         if genre:
@@ -370,39 +411,45 @@ def main():
     info = load_info(work)
     derived = derive_metadata(info, raw.stem) if info else {}
 
-    src = run_beets(work, args.config, raw)
-    rel = None
-    if src is not None:
-        try:
-            rel = src.resolve().relative_to((work / "beets_out").resolve())
-        except ValueError:
-            rel = None
+    version_source = " ".join(str(x) for x in [
+        derived.get("title", ""), derived.get("parsed_title", ""),
+        info.get("title", ""), info.get("track", ""), raw.stem,
+    ] if x)
+    version_label = detect_version(version_source)
+    src = None if version_label else run_beets(work, args.config, raw)
     if src is None:
-        ext = raw.suffix
-        final_tmp = work / ("fallback" + ext)
+        final_tmp = work / ("fallback" + raw.suffix)
         shutil.copy2(raw, final_tmp)
         src = final_tmp
 
     meta = read_meta(src)
-    title = meta.get("title") or ""
-    artist = meta.get("artist") or ""
-    album = meta.get("album") or ""
-    date = meta.get("date") or ""
-    genre = meta.get("genre") or ""
-    track_no = meta.get("track") or ""
-    if derived:
-        if not title:
-            title = derived.get("title") or ""
-        if not artist:
-            artist = derived.get("artist") or args.uploader or ""
-        if not album or album in {"Unknown", "YouTube Singles"}:
-            album = derived.get("album") or album
-        if not date:
-            date = derived.get("date") or ""
-        if not genre or genre.lower() == "music":
-            genre = derived.get("genre") or ""
-        if not track_no:
-            track_no = derived.get("track") or ""
+    if version_label:
+        title = derived.get("title") or clean_title(meta.get("title") or "") or raw.stem
+        artist = derived.get("artist") or args.uploader or meta.get("artist") or "Unknown"
+        album = derived.get("album") or ""
+        date = derived.get("date") or ""
+        genre = derived.get("genre") or ""
+        track_no = derived.get("track") or ""
+    else:
+        title = meta.get("title") or ""
+        artist = meta.get("artist") or ""
+        album = meta.get("album") or ""
+        date = meta.get("date") or ""
+        genre = meta.get("genre") or ""
+        track_no = meta.get("track") or ""
+        if derived:
+            if not title:
+                title = derived.get("title") or ""
+            if not artist:
+                artist = derived.get("artist") or args.uploader or ""
+            if not album or album in {"Unknown", "YouTube Singles"}:
+                album = derived.get("album") or album
+            if not date:
+                date = derived.get("date") or ""
+            if not genre or genre.lower() == "music":
+                genre = derived.get("genre") or ""
+            if not track_no:
+                track_no = derived.get("track") or ""
     if not title:
         title = clean_title(meta.get("title") or "") or raw.stem
     if not artist:
@@ -422,20 +469,20 @@ def main():
             date = itunes.get("date") or date
         if not track_no:
             track_no = itunes.get("track") or track_no
-    set_tags(src, title, artist, album, date, genre, track_no)
-    if rel is None:
-        rel = (
-            Path(safe_segment(artist, "Unknown"))
-            / safe_segment(album, "Unknown")
-            / (safe_segment(raw.stem, "audio") + raw.suffix)
-        )
 
+    album = canonical_album(album, version_label)
+    base_artist = derived.get("artist") if version_label else (meta.get("albumartist") or meta.get("artist"))
+    group_artist = primary_artist(base_artist or artist) or artist or "Unknown"
+    set_tags(src, title, artist, album, date, genre, track_no, albumartist=group_artist)
     if not title:
         title = src.stem
     if not artist:
         artist = "Unknown"
-    if not album:
-        album = "Unknown"
+    suffix = (src.suffix or raw.suffix).lower()
+    stem_name = safe_segment(title, raw.stem)
+    if str(track_no).isdigit():
+        stem_name = f"{int(track_no):02d} - {stem_name}"
+    rel = Path(safe_segment(group_artist, "Unknown")) / safe_segment(album, "Unknown") / (stem_name[:120] + suffix)
 
     target = dest / rel
     root = dest.resolve()
