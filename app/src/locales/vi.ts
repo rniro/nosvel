@@ -626,4 +626,5 @@ export const vi: Record<string, string> = {
     "Nosvelに来てくれてありがとうございます。まだ始まったばかりですが、これからも少しずつ使いやすくしていきます。": "Cảm ơn bạn đã đến với Nosvel. Chúng tôi mới bắt đầu, nhưng sẽ tiếp tục làm cho nó dễ sử dụng hơn từng chút một.",
     "来てくれた方へ": "Dành cho những ai đã đến",
     "Nosvelに興味を持ってくれてありがとうございます。まだ小さなサービスですが、これからも少しずつ良くしていきます。": "Cảm ơn bạn đã quan tâm đến Nosvel. Đây vẫn là một dịch vụ nhỏ, nhưng chúng tôi sẽ tiếp tục cải thiện nó từng chút một.",
+    "キャンセルを受け付けました。実行中の曲は完了後に停止します。": "Đã tiếp nhận hủy. Bản nhạc đang phát sẽ dừng sau khi kết thúc.",
 } as const;

@@ -626,4 +626,5 @@ export const tr: Record<string, string> = {
     "Nosvelに来てくれてありがとうございます。まだ始まったばかりですが、これからも少しずつ使いやすくしていきます。": "Nosvel'e geldiğiniz için teşekkür ederiz. Henüz yeni başladık, ancak onu yavaş yavaş daha kolay kullanılabilir hale getirmeye devam edeceğiz.",
     "来てくれた方へ": "Gelen herkese",
     "Nosvelに興味を持ってくれてありがとうございます。まだ小さなサービスですが、これからも少しずつ良くしていきます。": "Nosvel'e ilgi gösterdiğiniz için teşekkür ederiz. Henüz küçük bir hizmetiz ama onu yavaş yavaş daha iyi hale getirmeye devam edeceğiz.",
+    "キャンセルを受け付けました。実行中の曲は完了後に停止します。": "İptal kabul edildi. Çalan parça bitince duracak.",
 } as const;

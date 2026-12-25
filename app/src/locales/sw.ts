@@ -626,4 +626,5 @@ export const sw: Record<string, string> = {
     "Nosvelに来てくれてありがとうございます。まだ始まったばかりですが、これからも少しずつ使いやすくしていきます。": "Asante kwa kuja Nosvel. Bado ni mwanzo tu, lakini tutaendelea kuifanya iwe rahisi kutumia kidogo kidogo.",
     "来てくれた方へ": "Kwa wale waliokuja",
     "Nosvelに興味を持ってくれてありがとうございます。まだ小さなサービスですが、これからも少しずつ良くしていきます。": "Asante kwa kupendezwa na Nosvel. Bado ni huduma ndogo, lakini tutaendelea kuiboresha kidogo kidogo.",
+    "キャンセルを受け付けました。実行中の曲は完了後に停止します。": "Ghairi limepokelewa. Wimbo unaoendelea utasimama baada ya kukamilika.",
 } as const;

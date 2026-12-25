@@ -12,7 +12,7 @@ import {
   countActiveJobs,
   countPendingItems,
   MAX_PENDING_ITEMS_PER_MEMBER,
-  cancelQueuedJob,
+  cancelJob,
   dismissFailedItem,
   findRetryItem,
   listActiveJobs,
@@ -88,7 +88,7 @@ export function registerAdd(app: Hono, ctx: PortalContext): void {
           const items = listJobItems(deps.db, job.id);
           const shown = items.slice(0, 50);
           const more = items.length > shown.length ? `<p class="hint">…ほか ${items.length - shown.length} 曲</p>` : "";
-          const cancel = job.status === "queued" ? `<form method="post" action="/share/add/cancel" class="inline"><input type="hidden" name="jobId" value="${esc(job.id)}"><button type="submit">キャンセル</button></form>` : "";
+          const cancel = (job.status === "queued" || job.status === "running") ? `<form method="post" action="/share/add/cancel" class="inline"><input type="hidden" name="jobId" value="${esc(job.id)}"><button type="submit">キャンセル</button></form>` : "";
           return `<p class="hint">受付: ${esc(formatDateTime(job.createdAt))} ｜ ${esc(statusLabel(job.status))} ${cancel}</p><ul class="jobs">${shown.map((i) => `<li>${esc(i.candidateTitle)} — ${esc(statusLabel(i.status))}${i.error ? `: ${esc(i.error)}` : ""}</li>`).join("")}</ul>${more}`;
         }).join("")}`
       : "";
@@ -585,10 +585,12 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
     if (!member) return c.redirect("/share/login", 303);
     const form = await c.req.parseBody();
     const jobId = String(form.jobId ?? "").trim();
-    if (!jobId || !cancelQueuedJob(deps.db, member.id, jobId)) {
-      return c.html(renderAdd(member, `<p class="msg">待機中のジョブをキャンセルできませんでした。</p>`), 409);
+    const result = jobId ? cancelJob(deps.db, member.id, jobId) : null;
+    if (!result) return c.html(renderAdd(member, `<p class="msg">待機中のジョブをキャンセルできませんでした。</p>`), 409);
+    deps.audit?.(member.id, "download.cancel", jobId + " " + result);
+    if (result === "running") {
+      return c.html(renderAdd(member, `<p class="msg">キャンセルを受け付けました。実行中の曲は完了後に停止します。</p>`));
     }
-    deps.audit?.(member.id, "download.cancel", jobId);
     return c.html(renderAdd(member, `<p class="msg">待機中のジョブをキャンセルしました。</p>`));
   });
 

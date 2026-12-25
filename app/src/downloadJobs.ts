@@ -338,6 +338,17 @@ export function listFailedItems(db: DatabaseSync, memberId: string, limit = 20):
   }));
 }
 
+export function cancelJob(db: DatabaseSync, memberId: string, jobId: string, now: Date = new Date()): "queued" | "running" | null {
+  const job = getDownloadJob(db, jobId);
+  if (!job || job.memberId !== memberId) return null;
+  if (job.status === "queued") return cancelQueuedJob(db, memberId, jobId, now) ? "queued" : null;
+  if (job.status === "running") {
+    db.prepare("UPDATE download_jobs SET cancel_requested = 1 WHERE id = ? AND member_id = ? AND status = 'running'").run(jobId, memberId);
+    return "running";
+  }
+  return null;
+}
+
 export function cancelQueuedJob(db: DatabaseSync, memberId: string, jobId: string, now: Date = new Date()): boolean {
   const job = getDownloadJob(db, jobId);
   if (!job || job.memberId !== memberId || job.status !== "queued") return false;
@@ -499,6 +510,11 @@ export function createDownloadWorker(deps: DownloadWorkerDeps): DownloadWorker {
       let quotaFull = false;
       for (const item of items) {
         if (item.status !== "queued") continue;
+        const cancelRow = db.prepare("SELECT cancel_requested FROM download_jobs WHERE id = ?").get(jobId) as { cancel_requested?: number } | undefined;
+        if (Number(cancelRow?.cancel_requested ?? 0) === 1) {
+          markItemFailed(db, item.id, "キャンセル", now());
+          continue;
+        }
         if (quotaFull) {
           markItemFailed(db, item.id, "容量の上限に達しました", now());
           continue;

@@ -626,4 +626,5 @@ export const it: Record<string, string> = {
     "Nosvelに来てくれてありがとうございます。まだ始まったばかりですが、これからも少しずつ使いやすくしていきます。": "Grazie per essere passato da Nosvel. È appena iniziato, ma continueremo a renderlo sempre più facile da usare, poco alla volta.",
     "来てくれた方へ": "A chi è venuto",
     "Nosvelに興味を持ってくれてありがとうございます。まだ小さなサービスですが、これからも少しずつ良くしていきます。": "Grazie per l'interesse verso Nosvel. È ancora un piccolo servizio, ma continueremo a migliorarlo poco alla volta.",
+    "キャンセルを受け付けました。実行中の曲は完了後に停止します。": "Annullamento accettato. Il brano in riproduzione si fermerà dopo il termine.",
 } as const;

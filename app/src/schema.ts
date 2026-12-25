@@ -135,6 +135,7 @@ export function migrate(db: DatabaseSync): void {
   ensureColumn(db, "download_jobs", "notified_at", "TEXT");
   ensureColumn(db, "download_items", "failed_at", "TEXT");
   ensureColumn(db, "download_items", "dismissed_at", "TEXT");
+  ensureColumn(db, "download_jobs", "cancel_requested", "INTEGER NOT NULL DEFAULT 0");
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_download_jobs_pending_notify ON download_jobs(notified_at, finished_at);
     CREATE INDEX IF NOT EXISTS idx_download_items_done ON download_items(status, added_at);
