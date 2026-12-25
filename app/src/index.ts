@@ -21,7 +21,6 @@ import { activeStagedBytes, createUploadJob, createUploadWorker } from "./upload
 import { findActiveById } from "./members.js";
 import { getLicense } from "./licenses.js";
 import { dirSizeBytes } from "./storage.js";
-import { listMyFiles, removeMyFile } from "./myfiles.js";
 import { createProvisioner } from "./provision.js";
 import { createAdminAlertDispatcher } from "./adminAlerts.js";
 import { appendAudit } from "./audit.js";
@@ -188,16 +187,6 @@ const ctx: BotContext = {
     }
   },
   broadcast: (text) => simplex.broadcast(text),
-  quota: {
-    usage: async (memberId) => {
-      const lic = getLicense(db, memberId);
-      const quotaBytes = lic ? lic.quotaBytes : 0;
-      return { usedBytes: dirSizeBytes(memberRootOf(memberId)), quotaBytes };
-    },
-    list: async (memberId) => listMyFiles(memberRootOf(memberId) + "/music"),
-    remove: async (memberId, id) => removeMyFile(memberRootOf(memberId) + "/music", id),
-  },
-  webUrl: config.publicUrl,
   dl: {
     search: (query) => ytdlp.search(query),
     download: (url, memberId, opts, uploader) =>
