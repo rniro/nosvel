@@ -23,6 +23,7 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       if (/quota/i.test(msg)) return c.text("残り容量が不足しています", 409);
+      if (/invalid media/i.test(msg)) return c.text("対応していないファイル形式です", 400);
       deps.audit?.(member.id, "upload.fail", name);
       reportPortalError(c, "音源アップロード", err);
       return c.text("アップロードに失敗しました", 502);

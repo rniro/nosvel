@@ -25,6 +25,7 @@ import { listMyFiles, removeMyFile } from "./myfiles.js";
 import { createProvisioner } from "./provision.js";
 import { createAdminAlertDispatcher } from "./adminAlerts.js";
 import { appendAudit } from "./audit.js";
+import { validateAudioFile } from "./mediaCheck.js";
 import { safeExistingFile, safeReadText, safeUnlinkInside, safeWriteInside, uniqueUploadName } from "./fsSafe.js";
 import { sep } from "node:path";
 import { basename, dirname, extname, resolve } from "node:path";
@@ -467,6 +468,12 @@ const { server } = await createPortalServer({
     }
     closeSync(fd);
     renameSync(tmp, dest);
+    try {
+      await validateAudioFile(dest, ext);
+    } catch {
+      try { rmSync(stagedDir, { recursive: true, force: true }); } catch {}
+      throw new Error("invalid media");
+    }
     try {
       createUploadJob(db, memberId, safeName, total, jobId);
     } catch (err) {

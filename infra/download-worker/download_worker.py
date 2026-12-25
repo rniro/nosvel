@@ -141,6 +141,7 @@ def run_download(url):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30
     server_version = "NosvelDownloader/1"
 
     def log_message(self, fmt, *args):
@@ -223,7 +224,12 @@ def main():
                 os.remove(path)
         except OSError:
             pass
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    class BoundedServer(ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+        request_queue_size = 32
+
+    server = BoundedServer((HOST, PORT), Handler)
     print(f"nosvel downloader listening on {HOST}:{PORT}", flush=True)
     server.serve_forever()
 
