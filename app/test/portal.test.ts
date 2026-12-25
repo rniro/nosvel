@@ -77,7 +77,7 @@ describe("portal", () => {
     expect(await (await app.request("/share")).text()).toContain("Nosvel Beta");
     const about = await app.request("/share/about");
     expect(about.status).toBe(200);
-    expect(await about.text()).toContain("SimpleX Chat Bot");
+    expect(await about.text()).toContain("オープンソース");
     const join = await app.request("/share/join");
     expect(await join.text()).toContain('challenge="/share/api/altcha"');
     const res = await app.request("/share/health");

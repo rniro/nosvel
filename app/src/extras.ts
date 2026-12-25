@@ -5,6 +5,7 @@ import type { Member } from "./members.js";
 import { findByUsername, findActiveById, revokeMemberSessions } from "./members.js";
 import { consumePasswordResetToken, findUsablePasswordResetToken, issuePasswordResetToken, restorePasswordResetToken } from "./invites.js";
 import { listAuditLogs } from "./audit.js";
+import { TERMS_BODY, PRIVACY_BODY, OPERATOR_LABEL, CONTACT_LABEL } from "./portal/siteContent.js";
 
 type ExtraDeps = {
   db: DatabaseSync;
@@ -41,39 +42,15 @@ export function registerPortalExtras(app: Hono, deps: ExtraDeps, helpers: Helper
   const operatorName = deps.operatorName || "Nosvel運営";
   const operatorContact = deps.operatorContact || "管理者のSimpleX連絡先";
   app.get("/share/terms", (c) => c.html(page("利用規約", `
-<p>本サービス「Nosvel」は、利用者本人が適法に保有・利用できる音楽を保存し、本人のみが再生するための個人向けロッカーサービスです。運営者: ${esc(operatorName)}</p>
-<h2>1. サービス内容</h2>
-<p>本サービスはWebポータル、Navidromeによる本人限定再生、メタデータおよびフレンド間のリスト情報共有を提供します。音源ファイルを他の利用者へ共有する機能は提供しません。</p>
-<h2>2. 利用者の責任</h2>
-<p>利用者は、アップロード・保存する音源について必要な権利を有し、または権利者から適法に利用する許諾を得ていることを保証します。著作権その他の権利を侵害する音源、違法に取得した音源、第三者の権利を侵害する態様での利用を禁止します。</p>
-<h2>3. 外部サービスからの取得機能</h2>
-<p>本サービスにはYouTube等の外部サービスから音源を取得する補助機能があります。利用者は、当該外部サービスの利用規約、著作権法その他の法令を自ら確認し、適法かつ規約に適合する範囲でのみ利用するものとします。運営者は、当該機能の利用により生じる権利者・外部サービスとの紛争について責任を負いません。</p>
-<h2>4. 禁止行為</h2>
-<p>他人のアカウントへのアクセス、脆弱性の悪用、過度な負荷、権利侵害コンテンツの保存・流通、その他運営を妨害する行為を禁止します。</p>
-<h2>5. 権利侵害の申立て・削除</h2>
-<p>権利者からの正当な削除申立ては、${esc(operatorContact)} まで連絡してください。運営者は内容を確認し、必要に応じて対象データの削除、アカウントの停止その他の措置を行います。</p>
-<h2>6. アカウント削除・サービス変更</h2>
-<p>利用者はマイページからアカウントを削除できます。運営者は、規約違反、法令違反、運営上の必要がある場合に、事前の通知なく利用停止・削除・機能変更を行うことがあります。</p>
-<h2>7. 免責・準拠法</h2>
-<p>本サービスは現状有姿で提供され、利用者間または第三者との紛争は当該利用者が解決するものとします。本規約は日本法に準拠します。本規約の変更はサイト上で告知します。</p>
-<p class="hint">制定日: 2026-12-25</p>`)));
+<p>${esc(OPERATOR_LABEL)}${esc(operatorName)}</p>
+${TERMS_BODY}
+<p>${esc(CONTACT_LABEL)}${esc(operatorContact)}</p>
+`)));
   app.get("/share/privacy", (c) => c.html(page("プライバシーポリシー", `
-<p>運営者: ${esc(operatorName)}。本ポリシーは、本サービスで取り扱う利用者情報と保護方針を示します。</p>
-<h2>1. 取得する情報</h2>
-<p>ユーザー名、ログイン情報、SimpleX連絡先、利用者が保存する音源・曲情報、プレイリスト・フィードバック、IPアドレス等の通信・セキュリティログを取得します。</p>
-<h2>2. 利用目的</h2>
-<p>アカウント管理、本人認証、音源の保存・再生、不正利用・権利侵害への対応、障害調査、サービス改善のために利用します。</p>
-<h2>3. 保存期間</h2>
-<p>音源およびアカウント情報は、利用者の削除または運営停止まで保存します。バックアップ、監査ログ、通信ログは運用上必要な期間保存し、その後削除または匿名化します。</p>
-<h2>4. 第三者提供・委託</h2>
-<p>運営者は、サービスの提供に必要な範囲でNavidrome、SimpleX、バックアップ先等の外部サービスを利用し、法令に基づく場合を除き、本人の同意なく個人情報を第三者へ提供しません。</p>
-<h2>5. 安全管理</h2>
-<p>アクセス制御、パスワード・パスキー認証、通信の暗号化、バックアップの暗号化、権限分離等の安全管理措置を講じます。ただし完全な安全性を保証するものではありません。</p>
-<h2>6. 開示・訂正・削除・問い合わせ</h2>
-<p>利用者本人からの情報の開示・訂正・削除・利用停止等の請求は、${esc(operatorContact)} まで連絡してください。本人確認後、法令に従い対応します。</p>
-<h2>7. 改定</h2>
-<p>本ポリシーは必要に応じて改定し、変更時はサイト上で告知します。</p>
-<p class="hint">制定日: 2026-12-25</p>`)));
+<p>${esc(OPERATOR_LABEL)}${esc(operatorName)}</p>
+${PRIVACY_BODY}
+<p>${esc(CONTACT_LABEL)}${esc(operatorContact)}</p>
+`)));
 
   app.get("/share/forgot", (c) => c.html(page("パスワード再設定", "<p>ユーザー名を入力すると、連携済みSimpleXアカウントへ再設定リンクを送ります（該当アカウントがある場合）。</p><form method=\"post\" action=\"/share/forgot\"><label>ユーザー名<input name=\"username\" autocomplete=\"username\" required></label><button type=\"submit\">再設定リンクを送る</button></form>")));
   app.post("/share/forgot", async (c) => {

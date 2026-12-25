@@ -6,6 +6,7 @@ import { announcementHtml } from "../extras.js";
 import { createShortLink, findShortLink } from "../invites.js";
 import { isLang } from "../i18n.js";
 import { page, esc, formatBytes, formatUptime } from "./html.js";
+import { aboutHtml } from "./siteContent.js";
 import type { PortalContext } from "./context.js";
 
 export function registerPages(app: Hono, ctx: PortalContext): void {
@@ -82,50 +83,14 @@ ${announcementHtml(deps.db)}
 <h2>適法性・権利について</h2>
 <p>本サービスは個人向けの音楽ロッカーとして運営しており、音源の公開・再配布・販売を目的としません。</p>
 <p>音源の著作権その他の権利は各権利者に帰属します。参加者は、自分が適法に利用できる音源のみを追加してください。</p>
+<p>NosvelのソースコードはGitHubでMITライセンスの下に公開しています。</p>
+<p><a href="https://github.com/rniro/nosvel" rel="noopener noreferrer">GitHub: deploy/nosvel</a></p>
 <p>権利者から削除の申し出があった場合は、確認後すみやかに削除します。連絡は SimpleX Chat で管理者までお願いします。</p>
 <p><a href="/share/status">サービス状態・残りリソース</a></p>`)),
   );
 
   app.get("/share/about", (c) =>
-    c.html(page("Nosvel Beta 案内", `
-<p class="msg"><strong>Nosvel Beta</strong> として公開しています。基本機能は本番と同じように扱っていますが、改善・調整を継続しています。</p>
-<h2>Nosvelでできること</h2>
-<ul>
-<li>曲・アーティスト・アルバムの検索と一括追加</li>
-<li>検索結果や一覧での小型プレーヤー試聴</li>
-<li>追加済みの自分のライブラリ検索</li>
-<li>プロフィール（ひとこと）とフレンド申請</li>
-<li>フレンド限定の追加曲一覧共有</li>
-<li>Webでの音楽再生、音源のアップロード</li>
-</ul>
-<h2>曲を追加する</h2>
-<ol>
-<li>トップまたは<a href="/share/add">曲を追加ページ</a>で「曲 / アーティスト / アルバム」を選んで検索します。</li>
-<li>曲の「試聴」で小型プレーヤーを再生して確認します。</li>
-<li>1曲だけなら「この曲だけ追加」、複数ならチェックを付けて一括追加します。</li>
-<li>アーティストやアルバムから追加する場合は候補を選び、一覧から「先頭20曲」「先頭50曲」「すべて選択」などで選択して追加します。</li>
-<li>確認（CAPTCHA）を完了すると追加を受け付けます。完了はSimpleXへ通知されます。</li>
-</ol>
-<h2>ライブラリ検索</h2>
-<p><a href="/share/library">ライブラリ検索</a>では、自分のライブラリにある曲を曲名・アーティスト・アルバムで検索できます。再生は曲詳細ページのプレーヤーから行えます。</p>
-<h2>プロフィールとフレンド</h2>
-<p>マイページでひとことを編集できます。ユーザー名でフレンド申請し、承認されるとお互いのプロフィールで追加曲一覧を閲覧できます。解除すると即座に非表示になります。</p>
-<h2>SimpleX Chat Bot</h2>
-<p>Botは<strong>通知専用</strong>です。新規登録、ログイン用リンク、曲追加完了、パスワードやユーザー名変更、エラー通知を送ります。メッセージを送っても返信はありません。操作はWebで行ってください。</p>
-<h2>Beta版について</h2>
-<ul>
-<li>基本機能は通常運用と同じですが、UIや制限を随時調整します。</li>
-<li>不具合や分からないことは、管理SimpleX連絡先または<a href="/share/troubleshooting">トラブルシューティング</a>を確認してください。</li>
-<li>サービス状態は<a href="/share/status">サービス状態</a>で確認できます。</li>
-<li>音源の権利と利用ルールは<a href="/share/credits">謝辞・適法性</a>を確認してください。</li>
-</ul>
-<h2>注意事項</h2>
-<ul>
-<li>追加できる動画はYouTubeの音楽関連URLのみです。非公開・削除済み・容量超過の動画は追加できません。</li>
-<li>アーティスト一括はYouTube公式チャンネルの動画が対象で、全楽曲を保証しません。</li>
-<li>アルバム一括はYouTube Musicのアルバム収録曲が対象です。</li>
-<li>各メンバーの音源は割り当て容量の範囲で管理されます。</li>
-</ul>`)),
+    c.html(page("Nosvelについて", aboutHtml())),
   );
 
   app.get("/share/troubleshooting", (c) =>
