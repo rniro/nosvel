@@ -1,0 +1,13 @@
+[Unit]
+Description=Upload encrypted Nosvel backups to Backblaze B2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+Environment=HOME=/home/deploy
+Environment=RCLONE_CONFIG=/home/deploy/.config/rclone/rclone.conf
+ExecStart=/usr/local/sbin/nosvel-backup-b2.sh
+Nice=10

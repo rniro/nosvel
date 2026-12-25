@@ -12,6 +12,7 @@ import {
   countActiveJobs,
   countPendingItems,
   MAX_PENDING_ITEMS_PER_MEMBER,
+  cancelQueuedJob,
   dismissFailedItem,
   findRetryItem,
   listActiveJobs,
@@ -87,7 +88,8 @@ export function registerAdd(app: Hono, ctx: PortalContext): void {
           const items = listJobItems(deps.db, job.id);
           const shown = items.slice(0, 50);
           const more = items.length > shown.length ? `<p class="hint">…ほか ${items.length - shown.length} 曲</p>` : "";
-          return `<p class="hint">受付: ${esc(formatDateTime(job.createdAt))}</p><ul class="jobs">${shown.map((i) => `<li>${esc(i.candidateTitle)} — ${esc(statusLabel(i.status))}${i.error ? `: ${esc(i.error)}` : ""}</li>`).join("")}</ul>${more}`;
+          const cancel = job.status === "queued" ? `<form method="post" action="/share/add/cancel" class="inline"><input type="hidden" name="jobId" value="${esc(job.id)}"><button type="submit">キャンセル</button></form>` : "";
+          return `<p class="hint">受付: ${esc(formatDateTime(job.createdAt))} ｜ ${esc(statusLabel(job.status))} ${cancel}</p><ul class="jobs">${shown.map((i) => `<li>${esc(i.candidateTitle)} — ${esc(statusLabel(i.status))}${i.error ? `: ${esc(i.error)}` : ""}</li>`).join("")}</ul>${more}`;
         }).join("")}`
       : "";
     const failedItems = listFailedItems(deps.db, member.id);
@@ -576,6 +578,18 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
     }
     notifyMember(member, "【Nosvel】曲の追加を受け付けました（1曲）。完了後に通知します。");
     return c.redirect("/share/add?accepted=single", 303);
+  });
+
+  app.post("/share/add/cancel", async (c) => {
+    const member = current(c);
+    if (!member) return c.redirect("/share/login", 303);
+    const form = await c.req.parseBody();
+    const jobId = String(form.jobId ?? "").trim();
+    if (!jobId || !cancelQueuedJob(deps.db, member.id, jobId)) {
+      return c.html(renderAdd(member, `<p class="msg">待機中のジョブをキャンセルできませんでした。</p>`), 409);
+    }
+    deps.audit?.(member.id, "download.cancel", jobId);
+    return c.html(renderAdd(member, `<p class="msg">待機中のジョブをキャンセルしました。</p>`));
   });
 
   app.post("/share/add/retry", async (c) => {

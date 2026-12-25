@@ -619,4 +619,8 @@ export const tr: Record<string, string> = {
     "YouTube取得: 動作中（クッキー未設定）": "YouTube alma: Çalışıyor (çerezler ayarlanmadı)",
     "YouTube取得: 動作中（クッキー更新から {0} 日）": "YouTube alma: Çalışıyor (çerezler {0} gün önce güncellendi)",
     "／クッキー期限切れの可能性があります": "／Çerezlerin süresi dolmuş olabilir",
+    "重複候補を整理（各組1曲残す）": "Yinelenen adayları düzenle (grup başına 1 şarkı bırak)",
+    "重複候補を整理しました。": "Yinelenen adaylar düzenlendi.",
+    "待機中のジョブをキャンセルできませんでした。": "Bekleyen iş iptal edilemedi.",
+    "待機中のジョブをキャンセルしました。": "Bekleyen iş iptal edildi.",
 } as const;

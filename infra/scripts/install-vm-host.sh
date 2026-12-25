@@ -13,9 +13,9 @@ GID="$(getent group musicmembers | cut -d: -f3)"
 if ! id -u musicapp >/dev/null 2>&1; then
   useradd -u 1012 -g "${GID}" -M -s /usr/sbin/nologin musicapp
 fi
-mkdir -p "${DATA}/app" "${DATA}/alerts" "${DATA}/provision/request" "${DATA}/provision/done"
+mkdir -p "${DATA}/app" "${DATA}/app/uploads" "${DATA}/alerts" "${DATA}/provision/request" "${DATA}/provision/done"
 chown 1012:"${GID}" "${DATA}/app" "${DATA}/alerts" "${DATA}/provision/request" "${DATA}/provision/done"
-chmod 750 "${DATA}/app" "${DATA}/alerts"
+chmod 750 "${DATA}/app" "${DATA}/app/uploads" "${DATA}/alerts"
 chmod 2770 "${DATA}/provision/request" "${DATA}/provision/done"
 
 while IFS=: read -r name _ uid _ _ home _; do

@@ -619,4 +619,8 @@ export const id: Record<string, string> = {
     "YouTube取得: 動作中（クッキー未設定）": "Pengambilan YouTube: Berjalan (cookie belum diatur)",
     "YouTube取得: 動作中（クッキー更新から {0} 日）": "Pengambilan YouTube: Berjalan (cookie diperbarui {0} hari lalu)",
     "／クッキー期限切れの可能性があります": "／Kemungkinan cookie telah kedaluwarsa",
+    "重複候補を整理（各組1曲残す）": "Rapikan kandidat duplikat (sisakan 1 lagu per grup)",
+    "重複候補を整理しました。": "Kandidat duplikat telah dirapikan.",
+    "待機中のジョブをキャンセルできませんでした。": "Gagal membatalkan pekerjaan yang menunggu.",
+    "待機中のジョブをキャンセルしました。": "Pekerjaan yang menunggu telah dibatalkan.",
 } as const;

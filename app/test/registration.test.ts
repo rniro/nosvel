@@ -35,7 +35,7 @@ describe("registerMember", () => {
     expect(s.navidrome.assignLibrary).toHaveBeenCalledWith("nd-new", "lib-1");
     const row = s.db.prepare("SELECT id FROM members WHERE simplex_contact = 'c1'").get() as { id: string };
     expect(message).toContain(`UUID: ${row.id}`);
-    expect(message).toMatch(/https:\/\/legacy\.example\.com\/share\/setup\?token=[A-Za-z0-9_-]+/);
+    expect(message).toMatch(/https:\/\/nosvel\.duckdns\.org\/share\/setup\?token=[A-Za-z0-9_-]+/);
     expect(message).not.toContain("PRIVATE KEY");
     expect(s.provision).toHaveBeenCalledWith({ memberId: row.id, quotaBytes: 5 * 1024 ** 3 });
     const tokenRow = s.db.prepare("SELECT token_hash FROM setup_tokens").get() as { token_hash: string };

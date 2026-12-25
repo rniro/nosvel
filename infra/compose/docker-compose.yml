@@ -43,6 +43,41 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  processor:
+    build: ../../app
+    restart: unless-stopped
+    user: "1013:1003"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /tmp/work
+      TMPDIR: /tmp/work
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - type: bind
+        source: ./data/app/uploads
+        target: /uploads
+        read_only: true
+      - type: bind
+        source: /srv/music
+        target: /music
+        bind:
+          propagation: rshared
+    tmpfs:
+      - /tmp/work:size=2g,mode=1777
+    command: ["python3", "/app/scripts/processor_server.py"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   app:
     build: ../../app
     user: "1012:1003"
@@ -61,6 +96,7 @@ services:
           propagation: rshared
     environment:
       MEMBER_MUSIC_ROOT: /music/member
+      MEDIA_PROCESSOR_URL: http://processor:8090
       HOME: /tmp
       SIMPLEX_WS_URL: ws://simplex:5226
     security_opt:
@@ -69,6 +105,7 @@ services:
       - /tmp/work:size=2g,mode=1777
     depends_on:
       - navidrome
+      - processor
       - simplex
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/share/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

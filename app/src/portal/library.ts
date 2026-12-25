@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { page, esc } from "./html.js";
 import type { PortalContext, PortalDeps } from "./context.js";
+import { findActiveById } from "../members.js";
 
 export function registerLibrary(app: Hono, ctx: PortalContext): void {
   const { deps, current, reportPortalError, notifyMember } = ctx;
@@ -40,17 +41,24 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
     try { song = await deps.library.song(member.id, c.req.param("id")); }
     catch (err) { reportPortalError(c, "曲詳細", err); return c.html(page("曲の詳細", '<p class="msg">曲の取得に失敗しました。</p>'), 502); }
     if (!song) return c.html(page("曲の詳細", '<p class="msg">曲が見つかりませんでした。</p>'), 404);
+    const streamSrc = "/share/library/stream/" + esc(song.id) + (deps.issueStreamToken ? "?token=" + encodeURIComponent(deps.issueStreamToken(member.id, song.id)) : "");
     return c.html(page("曲の詳細", `
 <p><a href="/share/library">ライブラリへ戻る</a></p>
 <h2>${esc(song.title)}</h2>
 <p>${esc(song.artist)} / ${esc(song.album)}</p>
-<audio controls preload="metadata" src="/share/library/stream/${esc(song.id)}"></audio>
+<audio controls preload="metadata" src="${streamSrc}"></audio>
 <h2>歌詞</h2>
 ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞ファイルはありません。</p>'}`));
   });
 
   app.get("/share/library/stream/:id", async (c) => {
-    const member = current(c);
+    const token = c.req.query("token") ?? "";
+    let member = current(c);
+    if (token && deps.verifyStreamToken) {
+      const verified = deps.verifyStreamToken(token);
+      if (!verified || verified.songId !== c.req.param("id")) return c.text("Forbidden", 403);
+      member = findActiveById(deps.db, verified.memberId);
+    }
     if (!member) return c.redirect("/share/login", 303);
     if (!deps.library?.stream) return c.text("Not found", 404);
     let upstream: Response | null = null;
@@ -109,7 +117,7 @@ ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞フ
     }
     const dupGroups = [...dupMap.values()].filter((g) => g.length > 1);
     const dupHtml = dupGroups.length
-      ? `<h2>重複候補</h2><p class="hint">曲名とアーティストが同じ曲が複数あります。不要な曲だけ削除してください。</p>${dupGroups.map((g) => `<section><h3>${esc(g[0].title)} — ${esc(g[0].artist)}</h3><ul>${g.map((s) => `<li>${esc(s.album)} <form method="post" action="/share/library/delete" class="inline"><input type="hidden" name="songId" value="${esc(s.id)}"><button type="submit">削除</button></form></li>`).join("")}</ul></section>`).join("")}`
+      ? `<h2>重複候補</h2><p class="hint">曲名とアーティストが同じ曲が複数あります。不要な曲だけ削除してください。</p><form method="post" action="/share/library/dedupe" class="inline"><button type="submit">重複候補を整理（各組1曲残す）</button></form>${dupGroups.map((g) => `<section><h3>${esc(g[0].title)} — ${esc(g[0].artist)}</h3><ul>${g.map((s) => `<li>${esc(s.album)} <form method="post" action="/share/library/delete" class="inline"><input type="hidden" name="songId" value="${esc(s.id)}"><button type="submit">削除</button></form></li>`).join("")}</ul></section>`).join("")}`
       : "";
     return c.html(page("ライブラリ検索", `
 ${deletedNotice}
@@ -125,6 +133,29 @@ ${albumHtml}
 <h2>曲</h2>
 ${songHtml}
 ${dupHtml}`));
+  });
+
+  app.post("/share/library/dedupe", async (c) => {
+    const member = current(c);
+    if (!member) return c.redirect("/share/login", 303);
+    if (!deps.library?.deleteSong) return c.html(page("ライブラリ検索", '<p class="msg">曲を削除できませんでした。</p>'), 503);
+    let songs: { id: string; title: string; artist: string; album: string }[] = [];
+    try { songs = await deps.library.songs(member.id); }
+    catch (err) { reportPortalError(c, "重複整理", err); return c.html(page("ライブラリ検索", '<p class="msg">ライブラリの取得に失敗しました。</p>'), 502); }
+    const norm = (v: string) => v.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+    const groups = new Map<string, typeof songs>();
+    for (const s of songs) {
+      const key = norm(s.title) + "\u0000" + norm(s.artist);
+      if (!key.startsWith("\u0000") && norm(s.title)) groups.set(key, [...(groups.get(key) ?? []), s]);
+    }
+    let deleted = 0;
+    for (const group of groups.values()) {
+      for (const s of group.slice(1)) {
+        try { if (await deps.library.deleteSong(member.id, s.id)) deleted++; } catch (err) { reportPortalError(c, "重複曲削除", err); }
+      }
+    }
+    deps.audit?.(member.id, "library.dedupe", String(deleted));
+    return c.html(page("ライブラリ検索", `<p class="msg">重複候補を整理しました。</p><p><a href="/share/library">ライブラリへ戻る</a></p>`));
   });
 
   app.post("/share/library/delete", async (c) => {

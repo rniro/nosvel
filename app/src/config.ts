@@ -24,6 +24,7 @@ export type Config = {
   operatorContact: string;
   enableYoutubeDownload: boolean;
   downloadMaxBytes: number;
+  mediaProcessorUrl: string | null;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -61,5 +62,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     operatorContact: env.OPERATOR_CONTACT?.trim() || "",
     enableYoutubeDownload: env.ENABLE_YOUTUBE_DOWNLOAD !== "0",
     downloadMaxBytes: Math.max(1_000_000, Number(env.DOWNLOAD_MAX_BYTES ?? 1024 ** 3) || 1024 ** 3),
+    mediaProcessorUrl: env.MEDIA_PROCESSOR_URL?.trim().replace(/\/+$/, "") || null,
   };
 }

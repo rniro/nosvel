@@ -619,4 +619,8 @@ export const fr: Record<string, string> = {
     "YouTube取得: 動作中（クッキー未設定）": "Récupération YouTube : En cours (cookies non définis)",
     "YouTube取得: 動作中（クッキー更新から {0} 日）": "Récupération YouTube : En cours ({0} jours depuis la mise à jour des cookies)",
     "／クッキー期限切れの可能性があります": "/ Les cookies ont peut-être expiré",
+    "重複候補を整理（各組1曲残す）": "Organiser les doublons (garder 1 morceau par groupe)",
+    "重複候補を整理しました。": "Doublons organisés.",
+    "待機中のジョブをキャンセルできませんでした。": "Impossible d'annuler le travail en attente.",
+    "待機中のジョブをキャンセルしました。": "Travail en attente annulé.",
 } as const;

@@ -619,4 +619,8 @@ export const vi: Record<string, string> = {
     "YouTube取得: 動作中（クッキー未設定）": "Lấy YouTube: Đang chạy (chưa đặt cookie)",
     "YouTube取得: 動作中（クッキー更新から {0} 日）": "Lấy YouTube: Đang chạy (cookie được cập nhật {0} ngày trước)",
     "／クッキー期限切れの可能性があります": "／Cookie có thể đã hết hạn",
+    "重複候補を整理（各組1曲残す）": "Sắp xếp ứng viên trùng lặp (giữ 1 bài mỗi nhóm)",
+    "重複候補を整理しました。": "Đã sắp xếp ứng viên trùng lặp.",
+    "待機中のジョブをキャンセルできませんでした。": "Không thể hủy công việc đang chờ.",
+    "待機中のジョブをキャンセルしました。": "Đã hủy công việc đang chờ.",
 } as const;

@@ -619,4 +619,8 @@ export const sw: Record<string, string> = {
     "YouTube取得: 動作中（クッキー未設定）": "Upataji wa YouTube: Inafanya kazi (vidakuzi havijawekwa)",
     "YouTube取得: 動作中（クッキー更新から {0} 日）": "Upataji wa YouTube: Inafanya kazi (vidakuzi vimesasishwa siku {0} zilizopita)",
     "／クッキー期限切れの可能性があります": "／Vidakuzi vinaweza kuwa vimeisha muda",
+    "重複候補を整理（各組1曲残す）": "Panga wagombea wa marudio (acha wimbo 1 kwa kundi)",
+    "重複候補を整理しました。": "Wagombea wa marudio wamepangwa.",
+    "待機中のジョブをキャンセルできませんでした。": "Imeshindikana kughairi kazi inayosubiri.",
+    "待機中のジョブをキャンセルしました。": "Kazi inayosubiri imeghairiwa.",
 } as const;

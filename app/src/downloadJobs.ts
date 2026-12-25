@@ -338,6 +338,23 @@ export function listFailedItems(db: DatabaseSync, memberId: string, limit = 20):
   }));
 }
 
+export function cancelQueuedJob(db: DatabaseSync, memberId: string, jobId: string, now: Date = new Date()): boolean {
+  const job = getDownloadJob(db, jobId);
+  if (!job || job.memberId !== memberId || job.status !== "queued") return false;
+  const at = now.toISOString();
+  db.exec("BEGIN");
+  try {
+    const res = db.prepare("UPDATE download_jobs SET status = 'failed', finished_at = ? WHERE id = ? AND member_id = ? AND status = 'queued'").run(at, jobId, memberId);
+    if (Number(res.changes) !== 1) { db.exec("ROLLBACK"); return false; }
+    db.prepare("UPDATE download_items SET status = 'failed', error = 'キャンセル', failed_at = ?, dismissed_at = ? WHERE job_id = ? AND status = 'queued'").run(at, at, jobId);
+    db.exec("COMMIT");
+    return true;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 export function findRetryItem(db: DatabaseSync, memberId: string, itemId: string): JobItemInput | null {
   const row = db
     .prepare(

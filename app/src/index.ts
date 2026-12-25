@@ -26,6 +26,8 @@ import { createProvisioner } from "./provision.js";
 import { createAdminAlertDispatcher } from "./adminAlerts.js";
 import { appendAudit } from "./audit.js";
 import { validateAudioFile } from "./mediaCheck.js";
+import { processUploadRemote } from "./mediaProcessor.js";
+import { issueStreamToken, verifyStreamToken } from "./streamToken.js";
 import { safeExistingFile, safeReadText, safeUnlinkInside, safeWriteInside, uniqueUploadName } from "./fsSafe.js";
 import { sep } from "node:path";
 import { basename, dirname, extname, resolve } from "node:path";
@@ -289,11 +291,13 @@ const uploadWorker = createUploadWorker({
   db,
   uploadDir: config.uploadStageDir,
   processStaged: (job) =>
-    pipeline.processUpload({
-      jobId: job.jobId,
-      stagedDir: job.stagedDir,
-      memberMusicDir: `${memberRootOf(job.memberId)}/music`,
-    }),
+    config.mediaProcessorUrl
+      ? processUploadRemote(config.mediaProcessorUrl, { jobId: job.jobId, memberId: job.memberId })
+      : pipeline.processUpload({
+          jobId: job.jobId,
+          stagedDir: job.stagedDir,
+          memberMusicDir: `${memberRootOf(job.memberId)}/music`,
+        }),
   fallbackStore: async (memberId, filename, stagedDir) => {
     const dir = `${memberRootOf(memberId)}/music`;
     mkdirSync(dir, { recursive: true });
@@ -552,6 +556,8 @@ const { server } = await createPortalServer({
       }
     : undefined,
   reportError: (scope, err, context) => alerts.report(scope, err, context),
+  issueStreamToken: (memberId, songId) => issueStreamToken(config.sessionSecret, memberId, songId),
+  verifyStreamToken: (token) => verifyStreamToken(config.sessionSecret, token),
   youtubeStatus: async () => {
     if (!config.enableYoutubeDownload) return { enabled: false, ok: false, cookieAgeSec: null };
     if (!config.downloadWorkerUrl || !config.downloadWorkerToken) return { enabled: true, ok: false, cookieAgeSec: null };
