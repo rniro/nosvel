@@ -25,6 +25,15 @@ export type Config = {
   enableYoutubeDownload: boolean;
   downloadMaxBytes: number;
   mediaProcessorUrl: string | null;
+  b2S3Endpoint: string | null;
+  b2S3Region: string | null;
+  b2S3Bucket: string | null;
+  b2S3AccessKeyId: string | null;
+  b2S3SecretAccessKey: string | null;
+  musicEncryptionKey: string | null;
+  musicCacheDir: string;
+  musicCacheMaxBytes: number;
+  processedDir: string;
   webPushPublicKey: string;
   webPushPrivateKey: string;
   webPushSubject: string;
@@ -36,6 +45,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!value) throw new Error(`missing env ${key}`);
     return value;
   };
+  const b2Keys = [
+    "B2_S3_ENDPOINT",
+    "B2_S3_REGION",
+    "B2_S3_BUCKET",
+    "B2_S3_ACCESS_KEY_ID",
+    "B2_S3_SECRET_ACCESS_KEY",
+    "MUSIC_ENCRYPTION_KEY",
+  ] as const;
+  const b2Values = b2Keys.map((key) => env[key]?.trim() || "");
+  const b2Any = b2Values.some(Boolean);
+  const b2Complete = b2Values.every(Boolean);
+  if (b2Any && !b2Complete) throw new Error("B2 storage configuration is incomplete");
+  const b2 = b2Complete ? b2Values : Array(6).fill("");
   return {
     navidromeUrl: required("NAVIDROME_URL"),
     navidromeAdminUser: required("NAVIDROME_ADMIN_USER"),
@@ -66,6 +88,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     enableYoutubeDownload: env.ENABLE_YOUTUBE_DOWNLOAD !== "0",
     downloadMaxBytes: Math.max(1_000_000, Number(env.DOWNLOAD_MAX_BYTES ?? 1024 ** 3) || 1024 ** 3),
     mediaProcessorUrl: env.MEDIA_PROCESSOR_URL?.trim().replace(/\/+$/, "") || null,
+    b2S3Endpoint: b2[0].replace(/\/+$/, "") || null,
+    b2S3Region: b2[1] || null,
+    b2S3Bucket: b2[2] || null,
+    b2S3AccessKeyId: b2[3] || null,
+    b2S3SecretAccessKey: b2[4] || null,
+    musicEncryptionKey: b2[5] || null,
+    musicCacheDir: env.MUSIC_CACHE_DIR?.trim() || "/data/cache",
+    musicCacheMaxBytes: Math.max(1_000_000, Number(env.MUSIC_CACHE_MAX_BYTES ?? 700 * 1024 * 1024) || 700 * 1024 * 1024),
+    processedDir: env.PROCESSED_DIR?.trim() || "/processed",
     webPushPublicKey: env.WEB_PUSH_PUBLIC_KEY?.trim() || "",
     webPushPrivateKey: env.WEB_PUSH_PRIVATE_KEY?.trim() || "",
     webPushSubject: env.WEB_PUSH_SUBJECT?.trim() || env.OPERATOR_CONTACT?.trim() || "mailto:operator@localhost",

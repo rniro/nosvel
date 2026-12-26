@@ -5,13 +5,13 @@
 Nosvel は自己ホスト型の個人向け音楽コミュニティである。メンバーは音楽メタデータ、プレイリスト、フレンド情報を Web ポータルで共有するが、音源ファイルはメンバー間で直接共有しない。
 
 - 公開ポータル: `https://nosvel.example.com`
-- Navidrome: `https://nosvel.example.com/music`
+- Navidrome: `https://nosvel.example.com/music`（認証用。音源カタログはB2正本へ移行済みで空）
 - 主導線: Web ポータル
 - 音源ストリーム: 認証済みセッションと5分有効の署名トークン
 - 管理画面: なし。運用操作はSSH、SQLite、CLIで行う
 - UI: 日本語のみ
 
-公開ポータルは edge 上の Docker Compose で運用する。公開エッジの nginx が TLS を終端し、127.0.0.1:8081 の app と 127.0.0.1:4533 の Navidrome に直接転送する。
+公開ポータルは edge 上の Docker Compose で運用する。公開エッジの nginx が TLS を終端し、127.0.0.1:8081 の app と 127.0.0.1:4533 の Navidrome（認証用）に直接転送する。
 
 ## コンポーネント
 
@@ -19,17 +19,18 @@ Nosvel は自己ホスト型の個人向け音楽コミュニティである。�
 
 | サービス | 役割 |
 |---|---|
-| `music-community-app-1` | Hono/Node.js ポータル、API、認証、ジョブ、Navidrome連携 |
+| `music-community-app-1` | Hono/Node.js ポータル、API、認証、ジョブ、B2音源・キャッシュ配信 |
 | `music-community-processor-1` | アップロード音源の検査・beets処理・ファイル保存 |
-| `music-community-navidrome-1` | 認証付き音楽サーバーと Subsonic API |
+| `music-community-navidrome-1` | 認証アカウント基盤（`/music`は認証付きだが曲カタログは空） |
 | `music-community-simplex-1` | SimpleX 連携と通知 |
 
 Compose 定義は `infra/compose/docker-compose.yml` にある。app と processor は軽量化した同一イメージ `music-community-app:latest` を共用する。
 
 - app は uid 1012:gid 1003、非 root、`no-new-privileges`
 - processor は uid 1013:gid 1003、非 root、読み取り専用 rootfs、`no-new-privileges`
-- Navidrome は `/srv/music` を読み取り専用でマウント
-- processor は `/uploads` を読み取り専用、`/music` を読み書き可、`/tmp/work` を tmpfsでマウント
+- Navidrome は `/srv/music` を読み取り専用でマウント（旧ライブラリ互換。現在カタログなし）
+- processor は `/uploads` を読み取り専用、`/processed` を読み書き可、`/music` は旧構成互換で読み書き可、`/tmp/work` を tmpfsでマウント
+- app は `/processed` をprocessorと共有する
 - processor のポートは公開しない
 
 ### app
@@ -43,7 +44,11 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - `app/src/uploadJobs.ts`: アップロードジョブ
 - `app/src/memberUploads.ts`: 会員向けアップロード保存、ストリーミング検証、失敗時フォールバック保存
 - `app/src/memberMedia.ts`: 会員メディアのルート・ライブラリ・曲検索・容量計算
-- `app/src/memberLibrary.ts`: 会員ライブラリのアルバム・曲・歌詞・ストリーム・削除
+- `app/src/memberLibrary.ts`: 旧Navidrome会員ライブラリのアルバム・曲・歌詞・ストリーム・削除
+- `app/src/cloudLibrary.ts`: B2正本のライブラリ、LRUキャッシュRange配信、処理済み音源と退避ファイルのB2取り込み、会員データ削除
+- `app/src/objectStorage.ts`: B2 S3 APIクライアント、AES-256-GCM暗号化、SHA-256検証
+- `app/src/libraryCatalog.ts`: `library_tracks` と `track_cache` のメタデータ・所有権・容量計算
+- `app/src/trackCache.ts`: ローカルLRUキャッシュ、同時取得の重複防止、容量超過退避
 - `app/src/memberAccount.ts`: 会員アカウント削除とアバター保存
 - `app/src/memberRegistration.ts`: 新規会員登録とストレージ割当の配線
 - `app/src/navidromeScan.ts`: Navidromeスキャンと再試行管理
@@ -79,8 +84,12 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - app DB: `/data/app.db`
 - アバター: app DBディレクトリ配下の `avatars`
 - ステージング: `/data/uploads`
-- 音源: `/srv/music/member/<uuid>/music`
-- Navidrome設定とDB: Compose配下の `data/navidrome`
+- 音源: B2オブジェクト（正本）。`/srv/music/member/<uuid>/music` は旧ローカルファイル削除済み（空ディレクトリのみ）
+- 処理済み共有ディレクトリ: `/processed`（ホストは `./data/app/processed`）
+- キャッシュ: `MUSIC_CACHE_DIR`（既定 `/data/cache`、既定容量700MB）
+- B2正本メタデータ: app DBの `library_tracks`（`object_key` / `size_bytes` / `sha256` / 論理削除）と `track_cache`
+- 音源のB2保存形式: `NSV1` + IV + GCMタグ + AES-256-GCM暗号文。取得時にSHA-256検証
+- Navidrome設定とDB: Compose配下の `data/navidrome`（認証ユーザーのみ。`media_file`は0件）
 
 ## 通知と参加登録
 
@@ -98,6 +107,8 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - YouTube取得は `ENABLE_YOUTUBE_DOWNLOAD=0`で無効化可能
 - ダウンロード処理は現状appコンテナ側で行う
 - アップロード処理は processorへ分離済み
+- B2正本モードでは processor の出力先を `PROCESSOR_OUTPUT_ROOT=/processed` にし、appがB2へ暗号化アップロードして `library_tracks` を作成する。失敗時は元のステージ済みファイルをB2へ退避保存する
+- B2正本モードは本番で稼働中（2026-12-26切替）。B2の6変数が未設定の場合のみ従来のNavidrome・ローカル正本で動作する
 - beetsは主アーティスト単位でアルバムをまとめる
 - バージョン違いはアルバム名・グループに反映する
 - アートワークは beets→iTunes→YouTubeサムネイルの順でfallback
@@ -108,19 +119,19 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - セッションは署名付きCookieとCSRF相当のOrigin/Fetch-Site検査で保護
 - HTMLレスポンスには厳格なCSPを付与
 - パスキー、パスワード、パスワード再設定を提供
-- Navidrome管理APIでユーザーを操作
-- Navidrome Subsonic APIでライブラリ検索、スキャン、ストリームを操作
+- Navidrome管理APIで認証ユーザーを作成・更新する
+- 音源の検索・再生はapp DBとB2キャッシュから行い、Navidromeの音楽カタログは使わない
 - プレイリストとフレンドはapp DBに保存
 - `/share/library`はメンバーのライブラリだけを検索
 - 曲ストリームURLは短命の署名トークンで保護
 
-Navidrome内部Subsonic取得には管理者資格情報を使用する。完全なユーザー別短期資格情報への移行は未実施。管理者アカウントは全ライブラリへアクセスできるため、実運用の管理者アカウントとして扱う。メンバーごとのアクセス制御はapp側の`memberId`検査とNavidromeのライブラリ割り当てで行う。
+Navidromeの管理者アカウントは認証管理用。一般メンバーの音源アクセスはapp側の`memberId`検査とB2オブジェクトキーで分離する。Navidromeの通常ユーザーは本人の旧ライブラリにだけ割り当てられているが、現在そのカタログは空。
 
 ## 公開エッジとネットワーク
 
 edge がアプリ実行・公開側の nginx リバースプロキシ・TLS終端を担当する。app と Navidrome はホストの loopback のみで待ち受ける。
 
-- 外部公開の主経路はポータルとNavidrome
+- 外部公開の主経路はポータル。Navidrome `/music` は認証付きで残るが曲カタログは空
 - app と Navidrome は edge の loopback から公開エッジへ転送
 - Navidromeは認証付きで `/music` を提供
 - processorはcomposeネットワーク内だけで待ち受ける
@@ -153,4 +164,6 @@ edge がアプリ実行・公開側の nginx リバースプロキシ・TLS終�
 - 実行中ジョブの即時中断は未実装
 - 重複整理は確認画面・手動選択が未実装
 - メタデータやジャケットの手動編集は未実装
-- E2Eテストとバックアップ復元訓練の定期化は未実施
+- バックアップ復元訓練は手動実施（2026-12-26にローカル・B2から復元成功）。定期化は未実施
+- Navidromeは認証基盤として残しており、登録時に空のNavidromeライブラリも作成される
+- 旧 `/srv/music` ディレクトリとcomposeマウントは互換のため残るが音源ファイルは削除済み

@@ -21,6 +21,7 @@ services:
       ND_SCANSCHEDULE: "1h"
       ND_LOGLEVEL: info
       ND_ENABLESHARING: "false"
+      ND_SCANNER_PURGEMISSING: always
       ND_ENABLEINSIGHTSCOLLECTOR: "false"
     logging:
       driver: json-file
@@ -54,11 +55,15 @@ services:
       HOME: /tmp/work
       TMPDIR: /tmp/work
       PYTHONDONTWRITEBYTECODE: "1"
+      PROCESSOR_OUTPUT_ROOT: /processed
     volumes:
       - type: bind
         source: ./data/app/uploads
         target: /uploads
         read_only: true
+      - type: bind
+        source: ./data/app/processed
+        target: /processed
       - type: bind
         source: /srv/music
         target: /music
@@ -90,6 +95,9 @@ services:
       - ./data/app:/data
       - ./data/provision:/provision
       - ./data/alerts:/alerts
+      - type: bind
+        source: ./data/app/processed
+        target: /processed
       - type: bind
         source: /srv/music
         target: /music

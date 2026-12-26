@@ -15,8 +15,16 @@ export type PipelineJob = {
   jobId: string;
   url: string;
   uploader?: string;
-  memberMusicDir: string;
+  memberMusicDir?: string;
+  destDir?: string;
   playlist?: boolean;
+};
+
+export type PipelineUploadJob = {
+  jobId: string;
+  stagedDir: string;
+  memberMusicDir?: string;
+  destDir?: string;
 };
 
 export function clearWorkRoot(workRoot = "/tmp/work"): void {
@@ -68,10 +76,12 @@ export function createPipeline(opts: {
           }
         }
         if (lastDownloadErr) throw lastDownloadErr;
+        const dest = job.destDir ?? job.memberMusicDir;
+        if (!dest) throw new Error("missing output directory");
         const args = [
           script,
           "--work", work,
-          "--dest", job.memberMusicDir,
+          "--dest", dest,
           "--config", config,
           ...(job.uploader ? ["--uploader", job.uploader] : []),
         ];
@@ -101,10 +111,12 @@ export function createPipeline(opts: {
         }
       }
     },
-    async processUpload(job: { jobId: string; stagedDir: string; memberMusicDir: string }): Promise<TrackResult> {
+    async processUpload(job: PipelineUploadJob): Promise<TrackResult> {
       const work = `${workRoot}/${job.jobId}`;
       mkdirSync(work, { recursive: true });
       try {
+        const dest = job.destDir ?? job.memberMusicDir;
+        if (!dest) throw new Error("missing output directory");
         for (const entry of readdirSync(job.stagedDir)) {
           const src = `${job.stagedDir}/${entry}`;
           const st = lstatSync(src);
@@ -114,7 +126,7 @@ export function createPipeline(opts: {
         const args = [
           script,
           "--work", work,
-          "--dest", job.memberMusicDir,
+          "--dest", dest,
           "--config", config,
         ];
         const { stdout } = await run(pythonBin, args);

@@ -60,7 +60,7 @@ ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞フ
     let upstream: Response | null = null;
     try { upstream = await deps.library.stream(member.id, c.req.param("id"), c.req.header("range")); } catch (err) { reportPortalError(c, "音源ストリーム", err); return c.text("Error", 502); }
     if (!upstream) return c.text("Not found", 404);
-    if (!upstream.ok && upstream.status !== 206) return c.text("Stream error", upstream.status === 404 ? 404 : 502);
+    if (!upstream.ok && upstream.status !== 206) return c.text("Stream error", upstream.status === 404 ? 404 : upstream.status === 416 ? 416 : 502);
     const headers = new Headers();
     for (const h of ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"]) {
       const v = upstream.headers.get(h);

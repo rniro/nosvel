@@ -57,6 +57,7 @@ export type PortalWiringDeps = {
   notifyMember(memberId: string, text: string): Promise<void>;
   webPush?: PortalDeps["push"];
   webRegistration?: PortalDeps["webRegistration"];
+  library?: PortalDeps["library"];
 };
 
 export function createPortalDeps(deps: PortalWiringDeps): PortalDeps {
@@ -116,7 +117,7 @@ export function createPortalDeps(deps: PortalWiringDeps): PortalDeps {
       searchAlbums: (query) => deps.ytdlp.searchAlbums(query),
       fetchAlbum: (url) => deps.ytdlp.fetchAlbum(url),
     } : undefined,
-    library: createMemberLibrary(navidrome, config.memberMusicRoot),
+    library: deps.library ?? createMemberLibrary(navidrome, config.memberMusicRoot),
     enqueueDownload: config.enableYoutubeDownload
       ? (memberId, items) => {
           appendAudit(db, memberId, "download.enqueue", items.length + " item(s)");

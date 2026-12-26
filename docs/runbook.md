@@ -3,7 +3,8 @@
 ## 対象構成
 
 - 公開ポータル: `https://nosvel.example.com`
-- Navidrome: `https://nosvel.example.com/music`
+- Navidrome: `https://nosvel.example.com/music`（認証用。音源カタログなし）
+- 音源正本: B2 `your-b2-remote:your-bucket`（アプリ暗号化）。ローカルキャッシュ上限700MB
 - ヘルス: `https://nosvel.example.com/share/health`
 - サーバーリポジトリ: `/opt/music-community`
 - Compose: `/opt/music-community/infra/compose/docker-compose.yml`
@@ -125,6 +126,41 @@ curl -fsS -m 10 https://nosvel.example.com/share/health
 - `NOTIFICATION_RETRY_MS`
 - `ENABLE_YOUTUBE_DOWNLOAD`
 - `MEDIA_PROCESSOR_URL`
+- `B2_S3_ENDPOINT` / `B2_S3_REGION` / `B2_S3_BUCKET` / `B2_S3_ACCESS_KEY_ID` / `B2_S3_SECRET_ACCESS_KEY`
+- `MUSIC_ENCRYPTION_KEY`（AES-256-GCM用の32バイトbase64。秘密情報）
+- `MUSIC_CACHE_DIR`（既定 `/data/cache`）
+- `MUSIC_CACHE_MAX_BYTES`（既定 700MB。edgeの空き容量に合わせて調整）
+- `PROCESSED_DIR`（既定 `/processed`）
+- `PROCESSOR_OUTPUT_ROOT`（processor用。クラウド正本時は `/processed`、未設定時は従来の `/music/member`）
+
+B2の6変数は全部設定された場合だけクラウド正本モードになる。一部だけ設定すると起動エラーになる。秘密情報はGitやドキュメントへ保存しない。
+
+現在のB2正本モードは本番で稼働中（2026-12-26切替）。processor と app が `./data/app/processed:/processed` を共有し、processor は `/processed/<jobId>` へ出力する。app はB2へ暗号化保存して `library_tracks` を作成し、処理済み一時ファイルを削除する。旧 `/srv/music` の音源ファイルは移行・検証後に削除済みで、空ディレクトリのみ残る。
+
+切替手順の注意:
+- composeの `PROCESSOR_OUTPUT_ROOT=/processed` とB2設定は同時に反映する（先行反映すると旧構成のアップロードが壊れる）
+- ホストの `./data/app/processed` は `1013:1003`・`2770` で作成する。appは `1012:1003`、processorは `1013:1003` で、同じグループ権限で読み書き・削除する
+- `MUSIC_CACHE_DIR` は app の `/data/cache`（ホスト `./data/app/cache`）に置く。容量は空きディスクに合わせて `MUSIC_CACHE_MAX_BYTES` で制限する
+
+`MUSIC_ENCRYPTION_KEY` を失うとB2上の音源を復号できない。DBバックアップと別に安全な場所へ保管する。
+
+### 既存音源のB2移行
+
+既存の `/srv/music/member/<memberId>/music` の音源をB2と `library_tracks` へ移行する。元ファイルは削除せずコピーする。移行IDはメンバーIDと元ファイル相対パスから決定的に作るため、再実行時は既存行をスキップする。
+
+1. 先にDBバックアップを取得する。
+2. B2の6変数を `.env` に設定し、新イメージをビルドする（appはまだ再作成しない）。
+3. 旧appを動かしたまま、ワンオフコンテナでドライランする。`.env` はコンテナ作成時のみ読まれるため、旧appには影響しない。
+   ```bash
+   ssh edge 'cd /opt/music-community && sudo docker run --rm --env-file .env -v /opt/music-community/infra/compose/data/app:/data -v /srv/music:/music:ro music-community-app:latest node /app/scripts/migrate-to-cloud.mjs --dry-run'
+   ```
+4. 件数・合計バイト・エラー0を確認し、`--dry-run` を外して実行する。エラーがある場合は再実行できる。
+5. 移行件数と `SELECT member_id, COUNT(*), SUM(size_bytes) FROM library_tracks WHERE deleted_at IS NULL GROUP BY member_id` を確認してから、app/composeを切り替える。
+6. 切替後も `/srv/music` は再生・削除・クォータ確認が終わるまで残す。削除前にバックアップを取得する。
+
+2026-12-26の実施結果: 43曲・170,245,024 bytesを移行し、エラー0。全43曲をB2から復号してSHA-256照合し一致を確認した。
+
+移行スクリプトは有効なメンバーのみ対象にし、削除済みメンバーのディレクトリは無視する。Navidromeのメタデータを取得できない場合は実行を中止する。
 
 ソース既定値はメンバー上限20、招待クールダウン1時間。本番運用値は `.env`で上書きする。
 
@@ -167,7 +203,8 @@ curl -fsS -m 10 https://nosvel.example.com/share/health
 - 上限100MB
 - 対応形式はアプリの `mediaCheck.ts`とUIの実装を正とする
 - appが `/data/uploads`へステージし、processorへ処理を依頼
-- processorはアップロード先を読み取り専用で受け取り、音源処理後に `/music`へ保存
+- processorはアップロード先を読み取り専用で受け取り、音源処理後に `/processed/<jobId>` へ保存
+- appは処理済みファイルをB2へ暗号化保存し、`library_tracks`登録後に一時ファイルを削除する
 - 失敗したステージングファイルの自動掃除は未実装
 
 ### ライブラリ
@@ -176,7 +213,7 @@ curl -fsS -m 10 https://nosvel.example.com/share/health
 - `/share/library/song/:id`で曲詳細と歌詞を表示
 - `/share/library/stream/:id`で署名トークン付きストリームを取得
 - 重複候補を確認できるが、自動削除は慎重に行う
-- 削除後はNavidrome再スキャンを確認
+- 削除後はB2オブジェクトとキャッシュ削除を確認（Navidrome再スキャンは不要）
 - Navidromeの通常ユーザーには本人のライブラリだけを割り当てる（管理者は全ライブラリを参照できる）
 - 未認証のSubsonic APIとNavidrome Web UIはデータを返さないことを確認する
 
@@ -187,13 +224,13 @@ curl -sS -o /dev/null -w '%{http_code}\n' 'https://nosvel.example.com/music/rest
 curl -sS 'https://nosvel.example.com/music/rest/ping?u=invalid&p=invalid&v=1.16.1&c=check&f=json'
 ```
 
-削除はメンバー領域の実ファイルを対象にする。事前にDB・ファイルの対象を確認する。
+削除はappの削除処理でB2オブジェクト・キャッシュ・`library_tracks`を対象にする。事前にDBの対象を確認する。
 
 ## 権利侵害・削除依頼の対応
 
 1. SimpleX等で受けた連絡内容（権利者、対象曲・URL、連絡先）を確認し、権限や正当性を確認する
-2. app DBの曲メタデータとNavidromeの該当曲・メンバー領域を特定する
-3. 対象曲が本人の領域にあることを確認して削除し、必要に応じて利用停止・アカウント処分を検討する
+2. app DBの`library_tracks`と`object_key`から対象曲・メンバーを特定する
+3. 対象曲が本人の領域にあることを確認し、アプリの削除処理でB2オブジェクト・キャッシュ・DBを削除する。必要に応じて利用停止・アカウント処分を検討する
 4. 削除結果と対応日時を運用記録に残し、権利者へ連絡する
 5. YouTube等の外部サービス規約違反が疑われる場合は、該当する取得機能の利用停止も検討する
 
@@ -211,11 +248,13 @@ ssh edge "sudo sqlite3 /opt/music-community/infra/compose/data/app/app.db '.tabl
 
 ## Navidrome運用
 
+Navidromeは認証バックエンドとして残す。音源カタログはB2正本へ移行済みで空。
+
 ```bash
 ssh edge 'sudo docker compose -f /opt/music-community/infra/compose/docker-compose.yml restart navidrome'
 ```
 
-再スキャンはapp経由で実行される。遅延時はappログとNavidromeログを確認する。
+`ND_SCANNER_PURGEMISSING=always` を設定済み。旧カタログの削除はフルスキャン（Subsonic `startScan?fullScan=true`）で行い、ログの `Purged missing items` を確認する。
 
 ```bash
 ssh edge 'cd /opt/music-community && sudo docker compose -f infra/compose/docker-compose.yml logs --tail=100 navidrome app'
@@ -241,7 +280,7 @@ ssh edge 'sudo journalctl -u music-backup.service -u backup-b2-upload.service --
 
 実機のunit名は `systemctl`出力で確認する。
 
-復元訓練は定期化されていない。復元前にバックアップの存在、時刻、整合性、対象DBを確認する。
+復元訓練は定期化されていない。復元前にバックアップの存在、時刻、整合性、対象DBを確認する。直近の実施では復元後 `members(active)=4`、`library_tracks=43`、Navidrome `user=6`、`media_file=0` を確認した。
 
 1. `music-backup.service` を実行して新しいバックアップを作成
 2. `backup-b2-upload.service` でB2へ送信
@@ -271,16 +310,15 @@ ssh edge 'sudo journalctl -u music-backup.service -u backup-b2-upload.service --
 
 - processorログとhealthを確認
 - `/uploads`がステージディレクトリを参照するか確認
-- `/music`の所有者・権限を確認
+- `/processed`（ホスト `./data/app/processed`、`1013:1003`・`2770`）の権限を確認
 - read-only rootfsとtmpfs設定を確認
 - processorだけをビルド・再作成し、appと並行で更新しない
 
-### Navidrome反映遅延
+### Navidrome（認証）障害
 
-- appログでスキャン要求を確認
-- Navidromeログを確認
-- `/music/member/<uuid>/music`の対象ファイルとライブラリ割当を確認
-- appから再スキャンを要求
+- ログイン失敗時はNavidromeコンテナ状態とログを確認する
+- `ND_SCANNER_PURGEMISSING=always` を確認する。曲カタログを空に保つため、旧ファイルを消した後はフルスキャンで `Purged missing items` を確認する
+- 通常の音源再生はNavidromeを使わないため、Navidrome停止時もB2再生可否はapp側で確認する
 
 ### アップロード失敗
 
@@ -289,6 +327,7 @@ ssh edge 'sudo journalctl -u music-backup.service -u backup-b2-upload.service --
 - processorログを確認
 - `/data/uploads`と/tmp/workを確認
 - 失敗時に元ファイル保存されたか確認
+- B2の6変数と `MUSIC_ENCRYPTION_KEY`、`/data/cache` の空き容量を確認する
 
 ### ダウンロード失敗
 

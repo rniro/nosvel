@@ -10,6 +10,9 @@ import {
   startBackgroundServices,
 } from "./lifecycle.js";
 import { memberMediaRoot, remainingMemberQuota } from "./memberMedia.js";
+import { createB2ObjectStorage } from "./objectStorage.js";
+import { createTrackCache } from "./trackCache.js";
+import { createCloudIngest, createCloudMemberLibrary, remainingLibraryQuota } from "./cloudLibrary.js";
 import { createMemberAccount } from "./memberAccount.js";
 import { createMemberRegistration } from "./memberRegistration.js";
 import { createMemberNotifier } from "./notifications.js";
@@ -51,11 +54,38 @@ const pipeline = createPipeline({
 clearWorkRoot();
 const downloadQueue = createSerialQueue();
 const provisioner = createProvisioner({ dir: config.provisionDir });
+const cloud = config.b2S3Endpoint && config.b2S3Region && config.b2S3Bucket
+  && config.b2S3AccessKeyId && config.b2S3SecretAccessKey && config.musicEncryptionKey
+  ? (() => {
+      const storage = createB2ObjectStorage({
+        endpoint: config.b2S3Endpoint,
+        region: config.b2S3Region,
+        bucket: config.b2S3Bucket,
+        accessKeyId: config.b2S3AccessKeyId,
+        secretAccessKey: config.b2S3SecretAccessKey,
+        encryptionKey: config.musicEncryptionKey,
+      });
+      const cache = createTrackCache({
+        db,
+        storage,
+        cacheDir: config.musicCacheDir,
+        maxBytes: config.musicCacheMaxBytes,
+      });
+      return {
+        storage,
+        cache,
+        library: createCloudMemberLibrary({ db, storage, cache }),
+        ingest: createCloudIngest({ db, storage, processedDir: config.processedDir }),
+        remainingQuota: (memberId: string) => remainingLibraryQuota(db, memberId),
+      };
+    })()
+  : null;
 const memberAccount = createMemberAccount({
   db,
   navidrome,
   provisioner,
   avatarDir,
+  ...(cloud ? { deleteCloudData: (memberId: string) => cloud.library.deleteMemberData(memberId) } : {}),
 });
 const memberRegistration = createMemberRegistration({
   db,
@@ -74,7 +104,9 @@ const webRegistration = createWebRegistration({
   reportError: (scope, err) => alerts.report(scope, err),
 });
 const memberRootOf = (memberId: string) => memberMediaRoot(config.memberMusicRoot, memberId);
-const remainingQuota = (memberId: string) => remainingMemberQuota(db, config.memberMusicRoot, memberId);
+const remainingQuota = (memberId: string) => cloud
+  ? cloud.remainingQuota(memberId)
+  : remainingMemberQuota(db, config.memberMusicRoot, memberId);
 
 const scanManager = createNavidromeScanManager(navidrome, (scope, err) => {
   alerts.report(scope, err);
@@ -107,6 +139,14 @@ const { downloadWorker, uploadWorker, memberUploads } = createMediaWorkers({
   remainingBytes: ctx.dl!.remainingBytes,
   memberRootOf,
   notify: (memberId, text) => notifyMemberWithLogin(memberId, text),
+  ...(cloud ? {
+    cloud: {
+      ingest: cloud.ingest,
+      remainingQuota: cloud.remainingQuota,
+      storeFile: (memberId: string, filename: string, data: Uint8Array) =>
+        cloud.ingest.ingestBytes(memberId, filename, data),
+    },
+  } : {}),
 });
 
 const simplexRuntime = createSimplexRuntime({
@@ -135,6 +175,7 @@ const portalServer = await launchPortalServer({
     notifyMember: notifyMemberWithLogin,
     webPush,
     webRegistration,
+    ...(cloud ? { library: cloud.library } : {}),
   }),
   port: config.healthPort,
   host: "0.0.0.0",

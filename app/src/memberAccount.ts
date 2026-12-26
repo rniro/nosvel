@@ -11,6 +11,7 @@ export type MemberAccountDeps = {
   navidrome: Pick<NavidromeAdmin, "listLibraries" | "deleteUser" | "deleteLibrary">;
   provisioner: { deleteMember(memberId: string): Promise<void> };
   avatarDir: string;
+  deleteCloudData?: (memberId: string) => Promise<void>;
 };
 
 export function createMemberAccount(deps: MemberAccountDeps) {
@@ -30,6 +31,7 @@ export function createMemberAccount(deps: MemberAccountDeps) {
     await deps.provisioner.deleteMember(member.id);
     try { unlinkSync(avatarPath(member.id)); } catch {}
     try { unlinkSync(avatarPath(member.id) + ".mime"); } catch {}
+    if (deps.deleteCloudData) await deps.deleteCloudData(member.id);
     deleteMemberAccount(deps.db, member.id);
   };
 

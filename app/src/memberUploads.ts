@@ -42,12 +42,15 @@ export type MemberUploadDeps = {
   enqueueJob: (jobId: string) => void;
   reportError: (scope: string, err: unknown) => void;
   validateAudio?: (path: string, ext: string) => Promise<void>;
+  remainingQuota?: (memberId: string) => number | null;
+  storeFile?: (memberId: string, filename: string, data: Uint8Array) => Promise<{ storedAs: string }>;
 };
 
 export function createMemberUploads(deps: MemberUploadDeps) {
   const uploadQueues = new Map<string, Promise<unknown>>();
   const memberRootOf = (memberId: string) => memberMediaRoot(deps.memberMusicRoot, memberId);
-  const remainingQuota = (memberId: string) => remainingMemberQuota(deps.db, deps.memberMusicRoot, memberId);
+  const remainingQuota = deps.remainingQuota
+    ?? ((memberId: string) => remainingMemberQuota(deps.db, deps.memberMusicRoot, memberId));
   const validateAudio = deps.validateAudio ?? validateAudioFile;
 
   function enqueueUpload<T>(memberId: string, fn: () => Promise<T>): Promise<T> {
@@ -59,6 +62,12 @@ export function createMemberUploads(deps: MemberUploadDeps) {
   }
 
   const uploadFile = async (memberId: string, filename: string, data: Uint8Array) => {
+    if (deps.storeFile) {
+      const remaining = remainingQuota(memberId);
+      if (remaining === null) throw new Error("no license");
+      if (data.byteLength > remaining) throw new Error("quota exceeded");
+      return deps.storeFile(memberId, filename, data);
+    }
     const dir = memberRootOf(memberId) + "/music";
     mkdirSync(dir, { recursive: true });
     const remaining = remainingQuota(memberId);

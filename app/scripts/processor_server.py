@@ -16,6 +16,9 @@ HOST = os.environ.get("PROCESSOR_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PROCESSOR_PORT", "8090"))
 UPLOAD_ROOT = Path(os.environ.get("PROCESSOR_UPLOAD_ROOT", "/uploads"))
 MUSIC_ROOT = Path(os.environ.get("PROCESSOR_MUSIC_ROOT", "/music/member"))
+OUTPUT_ROOT_RAW = os.environ.get("PROCESSOR_OUTPUT_ROOT", "").strip()
+OUTPUT_ROOT = Path(OUTPUT_ROOT_RAW) if OUTPUT_ROOT_RAW else None
+os.umask(0o002)
 WORK_ROOT = Path(os.environ.get("PROCESSOR_WORK_ROOT", "/tmp/work"))
 PROCESS_SCRIPT = os.environ.get("PROCESSOR_SCRIPT", "/app/scripts/process.py")
 BEETS_CONFIG = os.environ.get("PROCESSOR_CONFIG", "/app/config/beets.yaml")
@@ -80,10 +83,18 @@ def process_job(job_id, member_id):
     upload_root = UPLOAD_ROOT.resolve()
     if upload_dir.parent != upload_root:
         raise RuntimeError("invalid staging path")
-    dest = (MUSIC_ROOT / member_id / "music").resolve()
-    music_root = MUSIC_ROOT.resolve()
-    if dest != (music_root / member_id / "music").resolve() or not str(dest).startswith(str(music_root) + os.sep):
-        raise RuntimeError("invalid destination path")
+    if OUTPUT_ROOT is not None:
+        out_root = OUTPUT_ROOT.resolve()
+        out_root.mkdir(parents=True, exist_ok=True)
+        dest = (out_root / job_id).resolve()
+        if dest.parent != out_root:
+            raise RuntimeError("invalid destination path")
+        dest.mkdir(exist_ok=True)
+    else:
+        dest = (MUSIC_ROOT / member_id / "music").resolve()
+        music_root = MUSIC_ROOT.resolve()
+        if dest != (music_root / member_id / "music").resolve() or not str(dest).startswith(str(music_root) + os.sep):
+            raise RuntimeError("invalid destination path")
     if not upload_dir.is_dir():
         raise RuntimeError("staging directory not found")
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
