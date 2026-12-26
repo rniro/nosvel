@@ -5,14 +5,14 @@
 - 公開ポータル: `https://nosvel.example.com`
 - Navidrome: `https://nosvel.example.com/music`
 - ヘルス: `https://nosvel.example.com/share/health`
-- VMリポジトリ: `/opt/music-community`
+- サーバーリポジトリ: `/opt/music-community`
 - Compose: `/opt/music-community/infra/compose/docker-compose.yml`
 - Mac側作業ディレクトリ: `/Users/user/music-community`
 
-MacからVMへ直接操作せず、公開エッジ経由のSSH中継を使う。
+edgeへ直接SSH接続する。
 
 ```bash
-ssh edge "ssh vm '<command>'"
+ssh edge
 ```
 
 ## 接続と状態確認
@@ -34,14 +34,14 @@ curl -sS -m 10 -o /dev/null -w '%{http_code}\n' https://nosvel.example.com/share
 コンテナ状態:
 
 ```bash
-ssh edge "ssh vm 'cd /opt/music-community && sudo docker compose -f infra/compose/docker-compose.yml ps'"
-ssh edge "ssh vm 'sudo docker ps --format \"{{.Names}} {{.Status}}\" | grep music-community'"
+ssh edge 'cd /opt/music-community && sudo docker compose -f infra/compose/docker-compose.yml ps'
+ssh edge "sudo docker ps --format '{{.Names}} {{.Status}}' | grep music-community"
 ```
 
 ログ確認:
 
 ```bash
-ssh edge "ssh vm 'cd /opt/music-community && sudo docker compose -f infra/compose/docker-compose.yml logs --tail=100 app processor navidrome simplex'"
+ssh edge 'cd /opt/music-community && sudo docker compose -f infra/compose/docker-compose.yml logs --tail=100 app processor navidrome simplex'
 ```
 
 ## ローカルテストとビルド
@@ -64,13 +64,13 @@ cd /Users/user/music-community
 bash infra/scripts/deploy-app.sh
 ```
 
-スクリプトはローカルテスト・ビルド、VMへの`app/`転送、appイメージのビルド、appコンテナの再作成、health確認を行う。
+スクリプトはローカルテスト・ビルド、edgeへの`app/`転送、単一イメージのビルド、app/processorコンテナの再作成、health確認を行う。
 
 デプロイ後:
 
 ```bash
 curl -fsS -m 10 https://nosvel.example.com/share/health
-ssh edge "ssh vm 'sudo docker ps --format \"{{.Names}} {{.Status}}\" | grep music-community-app-1'"
+ssh edge "sudo docker ps --format '{{.Names}} {{.Status}}' | grep music-community"
 ```
 
 異常時は現行イメージへ戻す前にログとhealthを確認する。
@@ -80,11 +80,11 @@ ssh edge "ssh vm 'sudo docker ps --format \"{{.Names}} {{.Status}}\" | grep musi
 processorのみ更新する場合は、appと並行でビルドしない。
 
 ```bash
-ssh edge "ssh vm 'bash -s'" <<'EOF'
+ssh edge 'bash -s' <<'EOF'
 set -e
 cd /opt/music-community
-sudo DOCKER_BUILDKIT=1 docker compose -f infra/compose/docker-compose.yml build processor
-sudo docker compose -f infra/compose/docker-compose.yml up -d --no-deps processor
+sudo docker build --build-arg NOSVEL_CACHEBUST=$(date +%s) -t music-community-app:latest /opt/music-community/app
+sudo docker compose -f infra/compose/docker-compose.yml up -d --no-deps app processor
 sleep 8
 sudo docker ps --format '{{.Names}} {{.Status}}' | grep music-community
 EOF
@@ -93,13 +93,13 @@ EOF
 確認:
 
 ```bash
-ssh edge "ssh vm 'sudo docker inspect --format \"{{json .State.Health}}\" music-community-processor-1'"
+ssh edge "sudo docker inspect --format '{{json .State.Health}}' music-community-processor-1"
 curl -fsS -m 10 https://nosvel.example.com/share/health
 ```
 
 ## 環境設定
 
-本番の環境変数はVMの `/opt/music-community/.env` に置く。秘密情報はGitやドキュメントへ保存しない。
+本番の環境変数はedgeの `/opt/music-community/.env` に置く。秘密情報はGitやドキュメントへ保存しない。
 
 主な設定:
 
@@ -185,7 +185,7 @@ curl -fsS -m 10 https://nosvel.example.com/share/health
 DBの直接確認例:
 
 ```bash
-ssh edge "ssh vm 'sudo sqlite3 /opt/music-community/infra/compose/data/app/app.db \".tables\"'"
+ssh edge "sudo sqlite3 /opt/music-community/infra/compose/data/app/app.db '.tables'"
 ```
 
 直接更新前に必ずバックアップを取得し、対象行と件数を確認する。通常運用はアプリの正規ルートを優先する。
@@ -193,18 +193,18 @@ ssh edge "ssh vm 'sudo sqlite3 /opt/music-community/infra/compose/data/app/app.d
 ## Navidrome運用
 
 ```bash
-ssh edge "ssh vm 'sudo docker compose -f /opt/music-community/infra/compose/docker-compose.yml restart navidrome'"
+ssh edge 'sudo docker compose -f /opt/music-community/infra/compose/docker-compose.yml restart navidrome'
 ```
 
 再スキャンはapp経由で実行される。遅延時はappログとNavidromeログを確認する。
 
 ```bash
-ssh edge "ssh vm 'cd /opt/music-community && sudo docker compose -f infra/compose/docker-compose.yml logs --tail=100 navidrome app'"
+ssh edge 'cd /opt/music-community && sudo docker compose -f infra/compose/docker-compose.yml logs --tail=100 navidrome app'
 ```
 
 ## バックアップ
 
-バックアップは `infra/scripts/backup-b2-upload.sh`とsystemd unitを使用する。
+バックアップは edge の `music-backup.service` と `backup-b2-upload.service`を使用する。
 
 - B2設定: edgeのrclone設定
 - 対象: DB中心
@@ -214,12 +214,11 @@ ssh edge "ssh vm 'cd /opt/music-community && sudo docker compose -f infra/compos
 systemd状態確認:
 
 ```bash
-ssh edge 'sudo systemctl status nosvel-backup-b2.timer'
-ssh edge 'sudo systemctl status nosvel-backup-b2.service'
-ssh edge 'sudo journalctl -u nosvel-backup-b2.service --since "24 hours ago" --no-pager'
+ssh edge 'systemctl list-timers --all | grep -E "music-backup|backup-b2"'
+ssh edge 'sudo journalctl -u music-backup.service -u backup-b2-upload.service --since "24 hours ago" --no-pager'
 ```
 
-実機のunit名はVMとedgeで異なる場合があるため、実体の `systemctl`出力を確認する。
+実機のunit名は `systemctl`出力で確認する。
 
 復元訓練は定期化されていない。復元前にバックアップの存在、時刻、整合性、対象DBを確認する。
 
@@ -269,11 +268,10 @@ ssh edge 'sudo journalctl -u nosvel-backup-b2.service --since "24 hours ago" --n
 - ダウンロードジョブと失敗曲再試行を確認
 - キャンセル後は実行中曲完了まで停止しない
 
-## Mac停止時
+## VPS障害時
 
-Mac停止時はVMも停止する。再起動後はFileVaultロック解除が必要。
+旧Mac VMは停止・バックアップ用途に退避済み。edgeのシステム状態とバックアップから確認・復旧する。
 
-- FileVaultは無効化しない
-- LaunchDaemonによるVM自動起動を確認
-- 60秒ごとの起動試行と起動時はログを確認
-- VM復帰後にhealthとCompose状態を確認
+- edgeの `docker ps`、`df -h`、`free -m`、`journalctl` を確認
+- `music-backup.service` と `backup-b2-upload.service` の状態を確認
+- 旧Mac構成へのロールバックが必要な場合のみ、Multipass VMと旧トンネルserviceを手動で起動する

@@ -44,7 +44,7 @@ services:
         max-file: "3"
 
   processor:
-    build: ../../app
+    image: music-community-app:latest
     restart: unless-stopped
     user: "1013:1003"
     read_only: true
@@ -79,6 +79,7 @@ services:
         max-file: "3"
 
   app:
+    image: music-community-app:latest
     build: ../../app
     user: "1012:1003"
     restart: unless-stopped

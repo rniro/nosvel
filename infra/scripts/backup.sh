@@ -35,5 +35,6 @@ tar -C "$tmp" -czf - app.db navidrome.db | gpg --batch --yes --trust-model alway
   --recipient "${BACKUP_GPG_RECIPIENT:?}" -o "$dest/music-$stamp.tar.gz.gpg"
 
 chmod 600 "$dest/music-$stamp.tar.gz.gpg"
+if [ -n "${BACKUP_OWNER:-}" ]; then chown "${BACKUP_OWNER}:${BACKUP_GROUP:-$BACKUP_OWNER}" "$dest/music-$stamp.tar.gz.gpg"; fi
 find "$dest" -name 'music-*.tar.gz.gpg' -mtime +"$keep_days" -delete
 echo "wrote $dest/music-$stamp.tar.gz.gpg"

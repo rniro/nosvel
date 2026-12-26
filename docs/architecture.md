@@ -11,7 +11,7 @@ Nosvel は自己ホスト型の個人向け音楽コミュニティである。�
 - 管理画面: なし。運用操作はSSH、SQLite、CLIで行う
 - UI: 日本語のみ
 
-公開ポータルは Mac 上の Multipass VM 内で Docker Compose を使って運用する。公開エッジの nginx が TLS を終端し、VM 起点の逆 SSH トンネル経由で app と Navidrome に転送する。
+公開ポータルは edge 上の Docker Compose で運用する。公開エッジの nginx が TLS を終端し、127.0.0.1:8081 の app と 127.0.0.1:4533 の Navidrome に直接転送する。
 
 ## コンポーネント
 
@@ -24,7 +24,7 @@ Nosvel は自己ホスト型の個人向け音楽コミュニティである。�
 | `music-community-navidrome-1` | 認証付き音楽サーバーと Subsonic API |
 | `music-community-simplex-1` | SimpleX 連携と通知 |
 
-Compose 定義は `infra/compose/docker-compose.yml` にある。
+Compose 定義は `infra/compose/docker-compose.yml` にある。app と processor は軽量化した同一イメージ `music-community-app:latest` を共用する。
 
 - app は uid 1012:gid 1003、非 root、`no-new-privileges`
 - processor は uid 1013:gid 1003、非 root、読み取り専用 rootfs、`no-new-privileges`
@@ -118,10 +118,10 @@ Navidrome内部Subsonic取得には管理者資格情報を使用する。完全
 
 ## 公開エッジとネットワーク
 
-edge が公開側の nginx リバースプロキシとTLS終端を担当する。VMは外部ポートではなく、VM起点の逆SSHトンネル経由でappとNavidromeへ公開する。
+edge がアプリ実行・公開側の nginx リバースプロキシ・TLS終端を担当する。app と Navidrome はホストの loopback のみで待ち受ける。
 
 - 外部公開の主経路はポータルとNavidrome
-- appはVMのloopbackから公開エッジへ転送
+- app と Navidrome は edge の loopback から公開エッジへ転送
 - Navidromeは認証付きで `/music` を提供
 - processorはcomposeネットワーク内だけで待ち受ける
 - SMB/SFTPや直接ファイル共有の公開経路は存在しない
@@ -139,7 +139,7 @@ edge が公開側の nginx リバースプロキシとTLS終端を担当する�
 
 ## 既知の制約
 
-- 単一VM、単一SQLite、単一プロセス構成で高可用性はない
+- 単一VPS、単一SQLite、単一プロセス構成で高可用性はない
 - ダウンロード・アップロード・登録は直列処理
 - ダウンロードキューの完全なメンバー間公平化は未実装
 - 実行中ジョブの即時中断は未実装
