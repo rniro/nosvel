@@ -18,6 +18,7 @@ export type NavidromeAdmin = {
   startScan(): Promise<void>;
   verifyPassword(username: string, password: string): Promise<boolean>;
   updateUsername(userId: string, username: string): Promise<void>;
+  setupAccount(userId: string, username: string, password: string): Promise<void>;
 };
 
 export function createNavidromeAdmin(opts: {
@@ -110,6 +111,13 @@ export function createNavidromeAdmin(opts: {
       await api(`/api/user/${userId}`, {
         method: "PUT",
         body: JSON.stringify(userPayload(current, { password })),
+      });
+    },
+    async setupAccount(userId, username, password) {
+      const current = await getUser(userId);
+      await api(`/api/user/${userId}`, {
+        method: "PUT",
+        body: JSON.stringify(userPayload(current, { userName: username, password })),
       });
     },
     async startScan() {

@@ -21,6 +21,7 @@ export type AuthPortalDeps = {
   verifyPassword(username: string, password: string): Promise<boolean>;
   updateUsername(userId: string, username: string): Promise<void>;
   setPassword(userId: string, password: string): Promise<void>;
+  setupAccount?: (userId: string, username: string, password: string) => Promise<void>;
   issueInvite?: (ip: string) => Promise<string | null>;
   issueWebInvite?: (ip: string) => Promise<string | null>;
   webRegistration?: (input: WebRegisterInput) => Promise<WebRegisterResult>;

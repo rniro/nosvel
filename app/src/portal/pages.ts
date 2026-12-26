@@ -205,12 +205,14 @@ ${announcementHtml(deps.db)}
 <li><a href="https://pypi.org/project/syncedlyrics/" rel="noopener noreferrer">syncedlyrics</a> — MIT</li>
 <li><a href="https://mutagen.readthedocs.io/" rel="noopener noreferrer">mutagen</a> — GPL-2.0-or-later</li>
 <li><a href="https://python-pillow.org/" rel="noopener noreferrer">Pillow</a> — MIT-CMU</li>
-<li><a href="https://ffmpeg.org/" rel="noopener noreferrer">FFmpeg</a> — LGPL-2.1-or-later / GPL（ビルド構成による）</li>
+<li><a href="https://ffmpeg.org/" rel="noopener noreferrer">FFmpeg</a>（Debian bookworm版 5.1.9） — GPL-2.0-or-later（<code>--enable-gpl</code>付きビルド）。対応するソースコードは <a href="https://deb.debian.org/debian/pool/main/f/ffmpeg/" rel="noopener noreferrer">Debianソースアーカイブ</a> で入手できます。コンテナイメージは公開配布していません。</li>
 </ul>
 <h2>Web・アプリ</h2>
 <ul>
 <li><a href="https://hono.dev/" rel="noopener noreferrer">Hono</a> / @hono/node-server — MIT</li>
 <li><a href="https://altcha.org/" rel="noopener noreferrer">ALTCHA</a>（altcha / altcha-lib） — MIT</li>
+<li><a href="https://github.com/aws/aws4fetch" rel="noopener noreferrer">aws4fetch</a> — MIT</li>
+<li><a href="https://github.com/MasterKale/SimpleWebAuthn" rel="noopener noreferrer">@simplewebauthn/server</a> — MIT</li>
 <li><a href="https://github.com/soldair/node-qrcode" rel="noopener noreferrer">node-qrcode</a> — MIT</li>
 <li><a href="https://github.com/websockets/ws" rel="noopener noreferrer">ws</a> — MIT</li>
 <li><a href="https://github.com/web-push-libs/web-push" rel="noopener noreferrer">web-push</a> — MPL-2.0</li>

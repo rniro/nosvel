@@ -177,8 +177,27 @@ curl -fsS -m 10 https://nosvel.example.com/share/health
 - `/share/library/stream/:id`で署名トークン付きストリームを取得
 - 重複候補を確認できるが、自動削除は慎重に行う
 - 削除後はNavidrome再スキャンを確認
+- Navidromeの通常ユーザーには本人のライブラリだけを割り当てる（管理者は全ライブラリを参照できる）
+- 未認証のSubsonic APIとNavidrome Web UIはデータを返さないことを確認する
+
+Navidrome権限確認の例（認証なしで失敗を返すこと）:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' 'https://nosvel.example.com/music/rest/ping'
+curl -sS 'https://nosvel.example.com/music/rest/ping?u=invalid&p=invalid&v=1.16.1&c=check&f=json'
+```
 
 削除はメンバー領域の実ファイルを対象にする。事前にDB・ファイルの対象を確認する。
+
+## 権利侵害・削除依頼の対応
+
+1. SimpleX等で受けた連絡内容（権利者、対象曲・URL、連絡先）を確認し、権限や正当性を確認する
+2. app DBの曲メタデータとNavidromeの該当曲・メンバー領域を特定する
+3. 対象曲が本人の領域にあることを確認して削除し、必要に応じて利用停止・アカウント処分を検討する
+4. 削除結果と対応日時を運用記録に残し、権利者へ連絡する
+5. YouTube等の外部サービス規約違反が疑われる場合は、該当する取得機能の利用停止も検討する
+
+利用規約の連絡先・削除方針は `/share/terms` と `/share/privacy` に記載している。削除操作はDBの直接変更よりアプリの削除処理を優先する。
 
 ## DB運用
 
@@ -210,6 +229,8 @@ ssh edge 'cd /opt/music-community && sudo docker compose -f infra/compose/docker
 - 対象: DB中心
 - 音源ファイル: バックアップ対象外
 - secrets: rclone設定や認証値を出力・Gitへ保存しない
+- バックアップ復号鍵: edgeのroot鍵リングへ公開鍵・秘密鍵を登録済み。オフライン控えはMacの `~/.config/nosvel/backup-key.asc`（600、バックアップ専用）。鍵ファイルの内容は出力・Gitへ保存しない
+- 旧Mac VMの `/root/music-backup-private-key.asc` から鍵を復旧した。VMを再起動する場合は鍵の取り扱いに注意する
 
 systemd状態確認:
 
@@ -221,6 +242,14 @@ ssh edge 'sudo journalctl -u music-backup.service -u backup-b2-upload.service --
 実機のunit名は `systemctl`出力で確認する。
 
 復元訓練は定期化されていない。復元前にバックアップの存在、時刻、整合性、対象DBを確認する。
+
+1. `music-backup.service` を実行して新しいバックアップを作成
+2. `backup-b2-upload.service` でB2へ送信
+3. B2から最新ファイルを一時ディレクトリへ `rclone copy` で取得
+4. `sudo /opt/music-community/infra/scripts/restore-drill.sh <取得したbackup> <一時出力先>` を実行
+5. 一時出力先の `app.db` / `navidrome.db` で `PRAGMA integrity_check` と件数を確認し、一時ファイルを削除
+
+2026-12-26にローカルバックアップとB2から取得したバックアップの両方で復元を確認済み。秘密鍵が失われると復号できないため、鍵の控えはサーバー外にも保持する。
 
 ## 障害対応
 

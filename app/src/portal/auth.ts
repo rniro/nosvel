@@ -114,8 +114,12 @@ export function registerAuth(app: Hono, ctx: PortalContext): void {
       return c.html(page("参加設定", `<p class="msg">設定リンクは既に使用されています。<a href="/share/join">参加リンクを再発行してください</a></p>`), 400);
     }
     try {
-      await deps.updateUsername(member.navidromeUserId, username);
-      await deps.setPassword(member.navidromeUserId, password);
+      if (deps.setupAccount) {
+        await deps.setupAccount(member.navidromeUserId, username, password);
+      } else {
+        await deps.updateUsername(member.navidromeUserId, username);
+        await deps.setPassword(member.navidromeUserId, password);
+      }
     } catch {
       restoreSetupToken(deps.db, token);
       return c.html(page("参加設定", `<p class="msg">アカウント設定に失敗しました。<a href="/share/setup?token=${esc(token)}">戻る</a></p>`), 502);

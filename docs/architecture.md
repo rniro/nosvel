@@ -114,7 +114,7 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - `/share/library`はメンバーのライブラリだけを検索
 - 曲ストリームURLは短命の署名トークンで保護
 
-Navidrome内部Subsonic取得には管理者資格情報を使用する。完全なユーザー別短期資格情報への移行は未実施。
+Navidrome内部Subsonic取得には管理者資格情報を使用する。完全なユーザー別短期資格情報への移行は未実施。管理者アカウントは全ライブラリへアクセスできるため、実運用の管理者アカウントとして扱う。メンバーごとのアクセス制御はapp側の`memberId`検査とNavidromeのライブラリ割り当てで行う。
 
 ## 公開エッジとネットワーク
 
@@ -136,6 +136,14 @@ edge がアプリ実行・公開側の nginx リバースプロキシ・TLS終�
 - DB変更や破壊的削除は明示的な確認とバックアップを前提にする
 - 音源ファイルはバックアップ対象外
 - B2バックアップはDB中心で運用する
+
+## コンポーネントとライセンス
+
+- アプリのソースコード（app、infra、processorスクリプト）はMITで公開する
+- 実行イメージはDebian bookwormのNode.jsイメージにDebian提供のFFmpeg 5.1.9、Pythonパッケージ、pnpm依存を同梱する。イメージはサーバー内部運用のみで、公開配布しない
+- Debian FFmpegは`--enable-gpl`を含むビルドのためGPL-2.0-or-laterとして扱う。対応ソースの入手先と主な依存ライセンスは`/share/credits`と`THIRD_PARTY_NOTICES.md`に記載する
+- Navidrome (GPL-3.0)、SimpleX (AGPL-3.0)、yt-dlp (Unlicense)、beets (MIT)、web-push (MPL-2.0)などは別プロセスまたは別コンポーネントとして利用する
+- 第三者ソフトウェアのライセンス条件は変更せず、再配布時はそれぞれの条件に従う
 
 ## 既知の制約
 

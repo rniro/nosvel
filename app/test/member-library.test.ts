@@ -75,6 +75,9 @@ describe("member library", () => {
       expect(existsSync(lrcPath)).toBe(false);
       expect(navidrome.startScan).toHaveBeenCalledTimes(1);
       expect(await library.deleteSong("m1", "s1")).toBe(false);
+      expect(await library.song("m2", "s1")).toBeNull();
+      expect(await library.stream("m2", "s1", undefined)).toBeNull();
+      expect(await library.deleteSong("m2", "s1")).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

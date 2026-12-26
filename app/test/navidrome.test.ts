@@ -60,6 +60,26 @@ describe("navidrome admin", () => {
     });
   });
 
+  it("sets username and password in a single user update", async () => {
+    const currentUser = { id: "u1", userName: "member-123", name: "Member", email: "", isAdmin: false };
+    const fetchImpl = stubFetch([
+      { body: { token: "tok" } },
+      { body: currentUser },
+      { body: currentUser },
+    ]);
+    const nd = createNavidromeAdmin({ baseUrl: "http://nd", username: "admin", password: "pw", fetchImpl });
+    await nd.setupAccount("u1", "alice", "longpassword1");
+    const puts = (fetchImpl as any).mock.calls.filter((c: any[]) => c[1]?.method === "PUT");
+    expect(puts).toHaveLength(1);
+    expect(JSON.parse(puts[0][1].body)).toEqual({
+      userName: "alice",
+      name: "Member",
+      email: "",
+      isAdmin: false,
+      password: "longpassword1",
+    });
+  });
+
   it("triggers a library scan via Subsonic API", async () => {
     const fetchImpl = stubFetch([{ body: { "subsonic-response": { status: "ok" } } }]);
     const nd = createNavidromeAdmin({ baseUrl: "http://nd", username: "admin", password: "pw", fetchImpl });

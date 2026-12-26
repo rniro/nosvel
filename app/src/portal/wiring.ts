@@ -76,6 +76,7 @@ export function createPortalDeps(deps: PortalWiringDeps): PortalDeps {
     setPassword: async (userId, password) => {
       await navidrome.setPassword(userId, password);
     },
+    setupAccount: (userId, username, password) => navidrome.setupAccount(userId, username, password),
     issueWebInvite: () => deps.linkIssueQueue.run(async () => {
       try {
         const invite = issuePortalInvite(db);
