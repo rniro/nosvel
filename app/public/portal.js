@@ -223,20 +223,36 @@
     netTest();
   }
 
+  const pushErrorMessage = (err) => {
+    const raw = err instanceof Error ? err.message : String(err || "");
+    if (/retrieving push subscription|push service|registration failed|not available|permission|denied/i.test(raw)) {
+      return "このブラウザではWeb通知を利用できません。Firefox Focusやプライベートウィンドウでは利用できない場合があります。通常のChrome/Firefox/Safari（iPhoneはホーム画面に追加したPWA）で開いてください。";
+    }
+    return raw || "通知を有効にできませんでした";
+  };
+
   const ensureWebPushSubscription = async () => {
     if (!window.isSecureContext) throw new Error("HTTPSでアクセスしてください");
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-      throw new Error("このブラウザはWeb通知に対応していません");
+      throw new Error("このブラウザはWeb通知に対応していません。通常のChrome/Firefox/Safariで開いてください。");
     }
     const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
     if (permission !== "granted") throw new Error("通知が許可されていません。ブラウザ設定で通知を許可してください");
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("通知の準備に失敗しました。ページを再読み込みしてください。")), 12000)),
+    ]);
     const keyRes = await fetch("/share/api/push/public-key");
     const keyData = await keyRes.json().catch(() => ({}));
     if (!keyRes.ok || !keyData.publicKey) throw new Error("通知の公開鍵を取得できませんでした");
-    let sub = await reg.pushManager.getSubscription();
-    if (!sub) {
-      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBuf(keyData.publicKey) });
+    let sub;
+    try {
+      sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBuf(keyData.publicKey) });
+      }
+    } catch (err) {
+      throw new Error(pushErrorMessage(err));
     }
     return sub.toJSON();
   };
@@ -258,7 +274,7 @@
         if (msg) msg.textContent = "通知を有効にしました";
         location.href = "/share/mypage";
       } catch (e) {
-        if (msg) msg.textContent = e instanceof Error ? e.message : "通知を有効にできませんでした";
+        if (msg) msg.textContent = pushErrorMessage(e);
         enablePush.disabled = false;
       }
     });
@@ -277,7 +293,7 @@
         if (pushInput) pushInput.value = JSON.stringify(subscription);
         HTMLFormElement.prototype.submit.call(registerForm);
       } catch (err) {
-        if (msg) msg.textContent = err instanceof Error ? err.message : "通知を有効にできませんでした";
+        if (msg) msg.textContent = pushErrorMessage(err);
       }
     });
   }

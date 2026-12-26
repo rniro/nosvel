@@ -1,0 +1,189 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+
+export type LibraryTrack = {
+  id: string;
+  memberId: string;
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  date: string;
+  genre: string;
+  trackNo: number | null;
+  durationSec: number | null;
+  hasArt: boolean;
+  hasLyrics: boolean;
+  lyrics: string;
+  ext: string;
+  mimeType: string;
+  objectKey: string;
+  sizeBytes: number;
+  sha256: string;
+  addedAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+};
+
+export type LibraryTrackInput = {
+  id?: string;
+  memberId: string;
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist?: string | null;
+  date?: string | null;
+  genre?: string | null;
+  trackNo?: number | null;
+  durationSec?: number | null;
+  hasArt?: boolean;
+  hasLyrics?: boolean;
+  lyrics?: string;
+  ext: string;
+  mimeType: string;
+  objectKey: string;
+  sizeBytes: number;
+  sha256: string;
+  addedAt?: string;
+  updatedAt?: string;
+};
+
+type TrackRow = {
+  id: string;
+  member_id: string;
+  title: string;
+  artist: string;
+  album: string;
+  album_artist: string | null;
+  date: string | null;
+  genre: string | null;
+  track_no: number | null;
+  duration_sec: number | null;
+  has_art: number;
+  has_lyrics: number;
+  lyrics: string | null;
+  ext: string;
+  mime_type: string;
+  object_key: string;
+  size_bytes: number;
+  sha256: string;
+  added_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+};
+
+function toTrack(row: TrackRow): LibraryTrack {
+  return {
+    id: row.id,
+    memberId: row.member_id,
+    title: row.title,
+    artist: row.artist,
+    album: row.album,
+    albumArtist: row.album_artist ?? row.artist,
+    date: row.date ?? "",
+    genre: row.genre ?? "",
+    trackNo: row.track_no === null ? null : Number(row.track_no),
+    durationSec: row.duration_sec === null ? null : Number(row.duration_sec),
+    hasArt: Number(row.has_art) === 1,
+    hasLyrics: Number(row.has_lyrics) === 1,
+    lyrics: row.lyrics ?? "",
+    ext: row.ext,
+    mimeType: row.mime_type,
+    objectKey: row.object_key,
+    sizeBytes: Number(row.size_bytes),
+    sha256: row.sha256,
+    addedAt: row.added_at,
+    updatedAt: row.updated_at,
+    deletedAt: row.deleted_at,
+  };
+}
+
+const COLUMNS = "id, member_id, title, artist, album, album_artist, date, genre, track_no, duration_sec, has_art, has_lyrics, lyrics, ext, mime_type, object_key, size_bytes, sha256, added_at, updated_at, deleted_at";
+
+export function createLibraryTrack(db: DatabaseSync, input: LibraryTrackInput): LibraryTrack {
+  if (!Number.isFinite(input.sizeBytes) || input.sizeBytes <= 0) throw new Error("invalid track size");
+  if (!input.objectKey) throw new Error("invalid object key");
+  if (!input.sha256) throw new Error("invalid sha256");
+  const now = (input.updatedAt ?? input.addedAt ?? new Date().toISOString());
+  const id = input.id ?? randomUUID();
+  const albumArtist = input.albumArtist?.trim() || input.artist;
+  db.prepare(
+    `INSERT INTO library_tracks (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.memberId,
+    input.title,
+    input.artist,
+    input.album,
+    albumArtist,
+    input.date ?? "",
+    input.genre ?? "",
+    input.trackNo ?? null,
+    input.durationSec ?? null,
+    input.hasArt ? 1 : 0,
+    input.hasLyrics ? 1 : 0,
+    input.lyrics ?? "",
+    input.ext,
+    input.mimeType,
+    input.objectKey,
+    Math.round(input.sizeBytes),
+    input.sha256,
+    input.addedAt ?? now,
+    now,
+    null,
+  );
+  return getLibraryTrack(db, input.memberId, id)!;
+}
+
+export function getLibraryTrack(db: DatabaseSync, memberId: string, id: string): LibraryTrack | null {
+  const row = db
+    .prepare(`SELECT ${COLUMNS} FROM library_tracks WHERE id = ? AND member_id = ? AND deleted_at IS NULL`)
+    .get(id, memberId) as TrackRow | undefined;
+  return row ? toTrack(row) : null;
+}
+
+export function listLibraryTracks(db: DatabaseSync, memberId: string): LibraryTrack[] {
+  const rows = db
+    .prepare(`SELECT ${COLUMNS} FROM library_tracks WHERE member_id = ? AND deleted_at IS NULL ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, COALESCE(track_no, 999999), title COLLATE NOCASE`)
+    .all(memberId) as TrackRow[];
+  return rows.map(toTrack);
+}
+
+export function listLibraryAlbums(
+  db: DatabaseSync,
+  memberId: string,
+): { id: string; name: string; artist: string; songCount: number }[] {
+  const rows = db.prepare(
+    `SELECT album, COALESCE(album_artist, artist) AS artist, COUNT(*) AS n
+       FROM library_tracks
+      WHERE member_id = ? AND deleted_at IS NULL
+      GROUP BY album, COALESCE(album_artist, artist)
+      ORDER BY COALESCE(album_artist, artist) COLLATE NOCASE, album COLLATE NOCASE`,
+  ).all(memberId) as { album: string; artist: string; n: number }[];
+  return rows.map((r) => ({
+    id: `${r.artist}\u0000${r.album}`,
+    name: r.album,
+    artist: r.artist,
+    songCount: Number(r.n),
+  }));
+}
+
+export function countLibraryTracks(db: DatabaseSync, memberId: string): number {
+  const row = db.prepare("SELECT COUNT(*) AS n FROM library_tracks WHERE member_id = ? AND deleted_at IS NULL").get(memberId) as { n: number };
+  return Number(row.n);
+}
+
+export function memberLibraryBytes(db: DatabaseSync, memberId: string): number {
+  const row = db
+    .prepare("SELECT COALESCE(SUM(size_bytes), 0) AS n FROM library_tracks WHERE member_id = ? AND deleted_at IS NULL")
+    .get(memberId) as { n: number };
+  return Number(row.n);
+}
+
+export function deleteLibraryTrack(db: DatabaseSync, memberId: string, id: string, now: Date = new Date()): boolean {
+  const at = now.toISOString();
+  const res = db
+    .prepare("UPDATE library_tracks SET deleted_at = ?, updated_at = ? WHERE id = ? AND member_id = ? AND deleted_at IS NULL")
+    .run(at, at, id, memberId);
+  return Number(res.changes) === 1;
+}

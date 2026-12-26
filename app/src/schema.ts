@@ -165,6 +165,37 @@ export function migrate(db: DatabaseSync): void {
       read_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_notifications_member ON notifications(member_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS library_tracks (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL REFERENCES members(id),
+      title TEXT NOT NULL,
+      artist TEXT NOT NULL,
+      album TEXT NOT NULL,
+      album_artist TEXT,
+      date TEXT,
+      genre TEXT,
+      track_no INTEGER,
+      duration_sec REAL,
+      has_art INTEGER NOT NULL DEFAULT 0,
+      has_lyrics INTEGER NOT NULL DEFAULT 0,
+      lyrics TEXT NOT NULL DEFAULT '',
+      ext TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      object_key TEXT NOT NULL UNIQUE,
+      size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+      sha256 TEXT NOT NULL,
+      added_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_library_tracks_member ON library_tracks(member_id, deleted_at, added_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_library_tracks_album ON library_tracks(member_id, album_artist, album);
+    CREATE TABLE IF NOT EXISTS track_cache (
+      track_id TEXT PRIMARY KEY REFERENCES library_tracks(id),
+      cache_path TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      last_accessed_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS passkeys (
       id TEXT PRIMARY KEY,
       member_id TEXT NOT NULL REFERENCES members(id),

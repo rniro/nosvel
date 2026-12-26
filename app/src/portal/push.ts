@@ -42,6 +42,7 @@ export function registerPush(app: Hono, ctx: PortalContext): void {
 <button type="button" id="enable-push">Web通知を有効にする</button>
 <p id="push-msg" class="msg" hidden></p>
 <p class="hint">通知を拒否・解除した場合、アップロード・ダウンロード・ライブラリなどは利用できません。ログアウトは可能です。</p>
+<p class="hint">Firefox FocusやプライベートウィンドウではWeb通知を利用できない場合があります。通常のChrome/Firefox/Safari（iPhoneはホーム画面に追加したPWA）で開いてください。</p>
 `));
   }));
 }

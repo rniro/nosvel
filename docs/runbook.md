@@ -275,3 +275,4 @@ ssh edge 'sudo journalctl -u music-backup.service -u backup-b2-upload.service --
 - edgeの `docker ps`、`df -h`、`free -m`、`journalctl` を確認
 - `music-backup.service` と `backup-b2-upload.service` の状態を確認
 - 旧Mac構成へのロールバックが必要な場合のみ、Multipass VMと旧トンネルserviceを手動で起動する
+- Firefox FocusやプライベートウィンドウではWeb Pushを利用できない場合がある。通常のChrome/Firefox/Safari、iPhoneはホーム画面に追加したPWAを使う

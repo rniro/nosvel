@@ -16,6 +16,7 @@
     "@simplewebauthn/server": "^14.2.1",
     "altcha": "^3.9.1",
     "altcha-lib": "^2.10.0",
+    "aws4fetch": "^1.0.20",
     "hono": "^5.0.5",
     "qrcode": "^1.5.4",
     "web-push": "^4.0.0",
