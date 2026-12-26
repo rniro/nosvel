@@ -64,6 +64,17 @@ export type PortalContext = {
 export const MAX_ACTIVE_JOBS = 50;
 export const MAX_URL_LENGTH = 2048;
 
+export function authed(
+  current: (c: Context) => Member | null,
+  handler: (c: Context, member: Member) => Response | Promise<Response>,
+): (c: Context) => Response | Promise<Response> {
+  return (c) => {
+    const member = current(c);
+    if (!member) return c.redirect("/share/login", 303);
+    return handler(c, member);
+  };
+}
+
 export function createPortalContext(deps: PortalDeps): PortalContext {
   const reportedRequests = new WeakSet<Request>();
   const reportPortalError = (c: Context, scope: string, err: unknown, extra: Record<string, unknown> = {}) => {

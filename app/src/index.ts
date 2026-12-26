@@ -28,8 +28,7 @@ import { validateAudioFile } from "./mediaCheck.js";
 import { processUploadRemote } from "./mediaProcessor.js";
 import { issueStreamToken, verifyStreamToken } from "./streamToken.js";
 import { safeExistingFile, safeReadText, safeUnlinkInside, safeWriteInside, uniqueUploadName } from "./fsSafe.js";
-import { sep } from "node:path";
-import { basename, dirname, extname, resolve } from "node:path";
+import { basename, dirname, extname, resolve, sep } from "node:path";
 import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { addSimplexContact, deleteMemberAccount, listSimplexContacts } from "./members.js";
 
@@ -37,13 +36,8 @@ const config = loadConfig();
 const db = openDb(config.dbPath);
 const avatarDir = resolve(dirname(config.dbPath), "avatars");
 const uploadQueues = new Map<string, Promise<unknown>>();
-function serialize<T>(queue: { current: Promise<unknown> }, fn: () => Promise<T>): Promise<T> {
-  const next = queue.current.catch(() => {}).then(fn);
-  queue.current = next.then(() => {}, () => {});
-  return next;
-}
-const registrationSerial = { current: Promise.resolve() as Promise<unknown> };
-const linkIssueSerial = { current: Promise.resolve() as Promise<unknown> };
+const registrationQueue = createSerialQueue();
+const linkIssueQueue = createSerialQueue();
 function enqueueUpload<T>(memberId: string, fn: () => Promise<T>): Promise<T> {
   const prev = uploadQueues.get(memberId) ?? Promise.resolve();
   const next = prev.catch(() => {}).then(fn);
@@ -152,12 +146,28 @@ const geoRanges = await loadDbipCsv(config.geoipCsvPath).catch((err) => {
 });
 const memberRootOf = (memberId: string) => `${config.memberMusicRoot}/${memberId}`;
 
+const findMemberLibrary = async (memberId: string) =>
+  (await navidrome.listLibraries()).find((l) => l.path.endsWith(`/member/${memberId}/music`));
+
+const findMemberSong = async (memberId: string, songId: string) => {
+  const lib = await findMemberLibrary(memberId);
+  if (!lib) return null;
+  return (await navidrome.listSongs()).find((s) => s.id === songId && s.libraryId === lib.id) ?? null;
+};
+
+const removeStaged = (dir: string): void => { try { rmSync(dir, { recursive: true, force: true }); } catch {} };
+
+const remainingQuota = (memberId: string): number | null => {
+  const lic = getLicense(db, memberId);
+  return lic ? Math.max(0, lic.quotaBytes - dirSizeBytes(memberRootOf(memberId))) : null;
+};
+
 const ctx: BotContext = {
   db,
   navidrome,
   isAdminContact: (contactId) => config.adminSimplexContacts.includes(contactId),
   registerMember(contactId) {
-    return serialize(registrationSerial, async () => {
+    return registrationQueue.run(async () => {
       const linkReq = findUsableSimplexLinkRequest(db);
       if (linkReq) {
         const target = findActiveById(db, linkReq.memberId);
@@ -205,11 +215,7 @@ const ctx: BotContext = {
         });
         return [result];
       }),
-    remainingBytes: async (memberId) => {
-      const lic = getLicense(db, memberId);
-      if (!lic) return 0;
-      return Math.max(0, lic.quotaBytes - dirSizeBytes(memberRootOf(memberId)));
-    },
+    remainingBytes: async (memberId) => remainingQuota(memberId) ?? 0,
     pending: createPendingStore(),
   },
 };
@@ -359,7 +365,7 @@ const { server } = await createPortalServer({
   setPassword: async (userId, password) => {
     await navidrome.setPassword(userId, password);
   },
-  issueInvite: () => serialize(linkIssueSerial, async () => {
+  issueInvite: () => linkIssueQueue.run(async () => {
     try {
       if (findUsableSimplexLinkRequest(db)) throw new Error("simplex link request pending");
       const link = await simplex.createInviteLink();
@@ -370,7 +376,7 @@ const { server } = await createPortalServer({
       throw err;
     }
   }),
-  issueSimplexLink: (memberId) => serialize(linkIssueSerial, async () => {
+  issueSimplexLink: (memberId) => linkIssueQueue.run(async () => {
     if (findUsableSimplexLinkRequest(db)) throw new Error("simplex link request pending");
     if (findUsablePortalInvite(db)) throw new Error("portal invite pending");
     const link = await simplex.createInviteLink();
@@ -386,8 +392,7 @@ const { server } = await createPortalServer({
       }
     };
     await ignore404(() => navidrome.deleteUser(member.navidromeUserId));
-    const libs = await navidrome.listLibraries();
-    const lib = libs.find((l) => l.path.endsWith("/member/" + member.id + "/music"));
+    const lib = await findMemberLibrary(member.id);
     if (lib) await ignore404(() => navidrome.deleteLibrary(lib.id));
     await provisioner.deleteMember(member.id);
     try { unlinkSync(resolve(avatarDir, member.id)); } catch {}
@@ -411,10 +416,9 @@ const { server } = await createPortalServer({
   uploadFile: async (memberId, filename, data) => {
     const dir = memberRootOf(memberId) + "/music";
     mkdirSync(dir, { recursive: true });
-    const lic = getLicense(db, memberId);
-    if (!lic) throw new Error("no license");
-    const used = dirSizeBytes(memberRootOf(memberId));
-    if (data.byteLength > Math.max(0, lic.quotaBytes - used)) throw new Error("quota exceeded");
+    const remaining = remainingQuota(memberId);
+    if (remaining === null) throw new Error("no license");
+    if (data.byteLength > remaining) throw new Error("quota exceeded");
     const name = uniqueUploadName(dir, filename);
     safeWriteInside(dir, name, data);
     await navidrome.startScan().catch((err) => alerts.report("Navidrome スキャン", err));
@@ -428,11 +432,9 @@ const { server } = await createPortalServer({
     const stageBase = resolve(config.uploadStageDir);
     mkdirSync(stageBase, { recursive: true });
     if (realpathSync(stageBase) !== stageBase) throw new Error("unsafe upload staging directory");
-    const lic = getLicense(db, memberId);
-    if (!lic) throw new Error("no license");
-    const used = dirSizeBytes(memberRootOf(memberId));
-    const staged = activeStagedBytes(db, memberId);
-    const remaining = Math.max(0, lic.quotaBytes - used - staged);
+    const quota = remainingQuota(memberId);
+    if (quota === null) throw new Error("no license");
+    const remaining = Math.max(0, quota - activeStagedBytes(db, memberId));
     if (declared > 0 && declared > remaining) throw new Error("quota exceeded");
     const jobId = randomUUID();
     const stagedDir = resolve(stageBase, jobId);
@@ -456,7 +458,7 @@ const { server } = await createPortalServer({
     } catch (err) {
       closeSync(fd);
       try { unlinkSync(tmp); } catch {}
-      try { rmSync(stagedDir, { recursive: true, force: true }); } catch {}
+      removeStaged(stagedDir);
       throw err;
     }
     closeSync(fd);
@@ -464,13 +466,13 @@ const { server } = await createPortalServer({
     try {
       await validateAudioFile(dest, ext);
     } catch {
-      try { rmSync(stagedDir, { recursive: true, force: true }); } catch {}
+      removeStaged(stagedDir);
       throw new Error("invalid media");
     }
     try {
       createUploadJob(db, memberId, safeName, total, jobId);
     } catch (err) {
-      try { rmSync(stagedDir, { recursive: true, force: true }); } catch {}
+      removeStaged(stagedDir);
       throw err;
     }
     appendAudit(db, memberId, "upload.accept", safeName + " " + total + " bytes");
@@ -486,22 +488,17 @@ const { server } = await createPortalServer({
   } : undefined,
   library: {
     albums: async (memberId) => {
-      const libs = await navidrome.listLibraries();
-      const lib = libs.find((l) => l.path.endsWith(`/member/${memberId}/music`));
+      const lib = await findMemberLibrary(memberId);
       if (!lib) return [];
       return (await navidrome.listAlbums()).filter((a) => a.libraryId === lib.id);
     },
     songs: async (memberId) => {
-      const libs = await navidrome.listLibraries();
-      const lib = libs.find((l) => l.path.endsWith(`/member/${memberId}/music`));
+      const lib = await findMemberLibrary(memberId);
       if (!lib) return [];
       return (await navidrome.listSongs()).filter((s) => s.libraryId === lib.id);
     },
     song: async (memberId, songId) => {
-      const libs = await navidrome.listLibraries();
-      const lib = libs.find((l) => l.path.endsWith("/member/" + memberId + "/music"));
-      if (!lib) return null;
-      const song = (await navidrome.listSongs()).find((s) => s.id === songId && s.libraryId === lib.id);
+      const song = await findMemberSong(memberId, songId);
       if (!song) return null;
       const root = "/music/member/" + memberId + "/music";
       const full = resolve(song.path.startsWith("/") ? song.path : "/music/" + song.path);
@@ -511,10 +508,7 @@ const { server } = await createPortalServer({
       return { id: song.id, title: song.title, artist: song.artist, album: song.album, duration: song.duration, lyrics, hasLyrics: Boolean(lyrics) };
     },
     stream: async (memberId, songId, range) => {
-      const libs = await navidrome.listLibraries();
-      const lib = libs.find((l) => l.path.endsWith(`/member/${memberId}/music`));
-      if (!lib) return null;
-      const song = (await navidrome.listSongs()).find((s) => s.id === songId && s.libraryId === lib.id);
+      const song = await findMemberSong(memberId, songId);
       if (!song) return null;
       const url = navidrome.subsonicStreamUrl(song.id);
       return fetch(url, {
@@ -523,10 +517,7 @@ const { server } = await createPortalServer({
       });
     },
     deleteSong: async (memberId, songId) => {
-      const libs = await navidrome.listLibraries();
-      const lib = libs.find((l) => l.path.endsWith("/member/" + memberId + "/music"));
-      if (!lib) return false;
-      const song = (await navidrome.listSongs()).find((s) => s.id === songId && s.libraryId === lib.id);
+      const song = await findMemberSong(memberId, songId);
       if (!song || !song.path) return false;
       const root = "/music/member/" + memberId + "/music";
       const candidate = song.path.startsWith("/") ? song.path : "/music/" + song.path;

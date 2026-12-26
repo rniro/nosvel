@@ -24,7 +24,7 @@ import { countPasskeys, deletePasskey, listPasskeys } from "../passkeys.js";
 import { deletePlaylist, listPlaylists } from "../playlists.js";
 import { listAddedTracks } from "../downloadJobs.js";
 import { page, esc, formatDateTime } from "./html.js";
-import type { PortalContext } from "./context.js";
+import { authed, type PortalContext } from "./context.js";
 
 export function registerAccount(app: Hono, ctx: PortalContext): void {
   const { deps, current, reportPortalError, notifyMember } = ctx;
@@ -79,15 +79,11 @@ ${listPasskeys(deps.db, member.id).length ? `<ul>${listPasskeys(deps.db, member.
 <form method="post" action="/share/logout"><button type="submit">ログアウト</button></form>
 `);
 
-  app.get("/share/mypage", (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.get("/share/mypage", authed(current, (c, member) => {
     return c.html(renderMypage(member));
-  });
+  }));
 
-  app.post("/share/mypage/bio", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/mypage/bio", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const bio = String(form.bio ?? "").replace(/\r\n?/g, "\n").trim();
     if (bio.length > 200 || bio.split("\n").length > 2) {
@@ -95,12 +91,10 @@ ${listPasskeys(deps.db, member.id).length ? `<ul>${listPasskeys(deps.db, member.
     }
     updateBio(deps.db, member.id, bio);
     return c.html(renderMypage({ ...member, bio }, "ひとことを更新しました。"));
-  });
+  }));
 
-  app.get("/share/u/:id", (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
-    const target = findActiveById(deps.db, c.req.param("id"));
+  app.get("/share/u/:id", authed(current, (c, member) => {
+    const target = findActiveById(deps.db, c.req.param("id")!);
     if (!target) return c.html(page("プロフィール", '<p class="msg">メンバーが見つかりません。</p>'), 404);
     const visible = target.id === member.id || areFriends(deps.db, member.id, target.id);
     const bioHtml = esc(target.bio).replace(/\n/g, "<br>");
@@ -119,11 +113,9 @@ ${listPasskeys(deps.db, member.id).length ? `<ul>${listPasskeys(deps.db, member.
 <p class="desc">${bioHtml}</p>
 <h3>追加曲一覧</h3>
 ${listHtml}`));
-  });
+  }));
 
-  app.post("/share/friends/request", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/friends/request", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const username = String(form.username ?? "").trim();
     const result = requestFriend(deps.db, member.id, username);
@@ -133,47 +125,37 @@ ${listHtml}`));
     if (result.reason === "already_friends") return c.html(renderMypage(member, "すでにフレンドです。"), 409);
     if (result.reason === "already_requested") return c.html(renderMypage(member, "すでに申請済みです。"), 409);
     return c.html(renderMypage(member, "相手から申請が届いています。"), 409);
-  });
+  }));
 
-  app.post("/share/friends/accept", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/friends/accept", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const otherId = String(form.memberId ?? "").trim();
     if (!otherId || !acceptFriend(deps.db, member.id, otherId)) return c.html(renderMypage(member, "処理できない申請です。"), 400);
     return c.html(renderMypage(member, "フレンド申請を承認しました。"));
-  });
+  }));
 
-  app.post("/share/friends/reject", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/friends/reject", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const otherId = String(form.memberId ?? "").trim();
     if (!otherId || !rejectFriend(deps.db, member.id, otherId)) return c.html(renderMypage(member, "処理できない申請です。"), 400);
     return c.html(renderMypage(member, "フレンド申請を拒否しました。"));
-  });
+  }));
 
-  app.post("/share/friends/cancel", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/friends/cancel", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const otherId = String(form.memberId ?? "").trim();
     if (!otherId || !cancelFriendRequest(deps.db, member.id, otherId)) return c.html(renderMypage(member, "処理できない申請です。"), 400);
     return c.html(renderMypage(member, "フレンド申請を取り消しました。"));
-  });
+  }));
 
-  app.post("/share/friends/remove", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/friends/remove", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const otherId = String(form.memberId ?? "").trim();
     if (!otherId || !removeFriend(deps.db, member.id, otherId)) return c.html(renderMypage(member, "処理できない申請です。"), 400);
     return c.html(renderMypage(member, "フレンドを解除しました。"));
-  });
+  }));
 
-  app.post("/share/mypage/avatar", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/mypage/avatar", authed(current, async (c, member) => {
     if (!deps.avatar) return c.html(renderMypage(member, "画像設定は現在利用できません"), 503);
     const form = await c.req.parseBody();
     const file = form.avatar;
@@ -188,29 +170,23 @@ ${listHtml}`));
     try { await deps.avatar.set(member.id, mime, data); }
     catch (err) { reportPortalError(c, "プロフィール画像更新", err); return c.html(renderMypage(member, "画像の保存に失敗しました"), 502); }
     return c.redirect("/share/mypage", 303);
-  });
+  }));
 
-  app.get("/share/avatar/:id", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.get("/share/avatar/:id", authed(current, async (c, member) => {
     if (!deps.avatar) return c.text("Not found", 404);
-    const target = findActiveById(deps.db, c.req.param("id"));
+    const target = findActiveById(deps.db, c.req.param("id")!);
     if (!target) return c.text("Not found", 404);
     const img = await deps.avatar.get(target.id);
     if (!img) return c.text("Not found", 404);
     return new Response(new Uint8Array(img.data), { headers: { "content-type": img.mime, "cache-control": "private, max-age=60" } });
-  });
+  }));
 
-  app.post("/share/mypage/passkey/:id/delete", (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
-    deletePasskey(deps.db, member.id, c.req.param("id"));
+  app.post("/share/mypage/passkey/:id/delete", authed(current, (c, member) => {
+    deletePasskey(deps.db, member.id, c.req.param("id")!);
     return c.redirect("/share/mypage", 303);
-  });
+  }));
 
-  app.post("/share/mypage/simplex-link", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/mypage/simplex-link", authed(current, async (c, member) => {
     if (!deps.issueSimplexLink) return c.html(page("SimpleX連携", '<p class="msg">SimpleX連携は現在利用できません。</p>'), 503);
     try {
       const link = await deps.issueSimplexLink(member.id);
@@ -219,11 +195,9 @@ ${listHtml}`));
       reportPortalError(c, "SimpleX連携リンク発行", err);
       return c.html(page("SimpleX連携", '<p class="msg">連携リンクの発行に失敗しました。</p>'), 502);
     }
-  });
+  }));
 
-  app.post("/share/mypage/delete", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/mypage/delete", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     if (String(form.confirm ?? "") !== "yes") return c.html(renderMypage(member, "削除を確認してください"), 400);
     if (!(await deps.verifyPassword(member.username, String(form.current ?? "")))) return c.html(renderMypage(member, "現在のパスワードが違います"), 401);
@@ -237,11 +211,9 @@ ${listHtml}`));
     deps.audit?.(member.id, "account.delete", member.username);
     c.header("set-cookie", "mc_session=; HttpOnly; Secure; SameSite=Lax; Path=/share; Max-Age=0");
     return c.html(page("アカウント削除", '<p class="msg">アカウントを削除しました。</p><p><a href="/share">トップへ</a></p>'));
-  });
+  }));
 
-  app.post("/share/mypage/username", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/mypage/username", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const username = String(form.username ?? "").trim();
     if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(username)) {
@@ -260,11 +232,9 @@ ${listHtml}`));
     deps.audit?.(member.id, "account.username", member.username + " -> " + username);
     notifyMember(member, `【Nosvel】ユーザー名を変更しました: ${member.username} → ${username}`);
     return c.redirect("/share/mypage", 303);
-  });
+  }));
 
-  app.post("/share/mypage/password", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/mypage/password", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const currentPw = String(form.current ?? "");
     const next = String(form.next ?? "");
@@ -277,5 +247,5 @@ ${listHtml}`));
     deps.audit?.(member.id, "account.password");
     notifyMember(member, "【Nosvel】パスワードを変更しました。心当たりがない場合は至急確認してください。");
     return c.html(renderMypage(member, "パスワードを変更しました。再ログインしてください。"));
-  });
+  }));
 }

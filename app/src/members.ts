@@ -79,10 +79,6 @@ export function requireActiveMember(db: DatabaseSync, contact: string): Member |
   return member && member.status === "active" ? member : null;
 }
 
-export function setSimplexContact(db: DatabaseSync, memberId: string, contact: string): void {
-  db.prepare("UPDATE members SET simplex_contact = ? WHERE id = ?").run(contact, memberId);
-}
-
 export function softDeleteMember(db: DatabaseSync, memberId: string): void {
   db.prepare("UPDATE members SET status = 'deleted', deleted_at = ? WHERE id = ?").run(new Date().toISOString(), memberId);
 }
@@ -108,16 +104,6 @@ export function addSimplexContact(db: DatabaseSync, memberId: string, contactId:
   if (existing) return existing.member_id === memberId ? "ok" : "used";
   db.prepare("INSERT INTO member_simplex_contacts (contact_id, member_id, created_at) VALUES (?, ?, ?)").run(contactId, memberId, new Date().toISOString());
   return "ok";
-}
-
-export function removeSimplexContact(db: DatabaseSync, memberId: string, contactId: string): boolean {
-  const res = db.prepare("DELETE FROM member_simplex_contacts WHERE member_id = ? AND contact_id = ?").run(memberId, contactId);
-  if (Number(res.changes) > 0) {
-    const remaining = db.prepare("SELECT contact_id FROM member_simplex_contacts WHERE member_id = ? ORDER BY created_at ASC LIMIT 1").get(memberId) as { contact_id: string } | undefined;
-    db.prepare("UPDATE members SET simplex_contact = ? WHERE id = ?").run(remaining?.contact_id ?? null, memberId);
-    return true;
-  }
-  return false;
 }
 
 export function deleteMemberAccount(db: DatabaseSync, memberId: string, now: Date = new Date()): void {

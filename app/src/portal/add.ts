@@ -23,11 +23,10 @@ import {
 } from "../downloadJobs.js";
 import { page, esc, formatDateTime } from "./html.js";
 import { listUploadJobs } from "../uploadJobs.js";
-import { MAX_ACTIVE_JOBS, MAX_URL_LENGTH, type PortalContext } from "./context.js";
+import { MAX_ACTIVE_JOBS, MAX_URL_LENGTH, authed, type PortalContext } from "./context.js";
 
 export function registerAdd(app: Hono, ctx: PortalContext): void {
-  const { deps, current, reportPortalError, notifyMember, verifyAltchaOnce } = ctx;
-  const verifyCaptcha = (payload: unknown): Promise<boolean> => verifyAltchaOnce(payload);
+  const { deps, current, reportPortalError, notifyMember, verifyAltchaOnce: verifyCaptcha } = ctx;
 
   const videoIdOf = (c: Candidate): string | null => {
     if (c.videoId && /^[A-Za-z0-9_-]{11}$/.test(c.videoId)) return c.videoId;
@@ -77,7 +76,7 @@ export function registerAdd(app: Hono, ctx: PortalContext): void {
     status === "queued" ? "待機中" : status === "running" ? "処理中" : status === "done" ? "完了" : status === "failed" ? "失敗" : status;
 
 
-  const renderAdd = (member: Member, body = "", autoRefresh = false) => {
+  const renderAdd = (member: Member, body = "") => {
     const activeJobs = listActiveJobs(deps.db, member.id);
     const uploadJobs = listUploadJobs(deps.db, member.id, 10);
     const uploadJobsHtml = uploadJobs.length
@@ -100,8 +99,6 @@ export function registerAdd(app: Hono, ctx: PortalContext): void {
     const historyHtml = `<h2>追加曲一覧</h2>${history.length
       ? `<p class="hint">新しい順（最新${history.length}件）</p><ul class="history">${history.map((t) => `<li><strong>${esc(t.artist)} - ${esc(t.title)}</strong> / ${esc(t.album)}（ジャケット: ${t.hasArt ? "あり" : "なし"}、歌詞: ${t.hasLyrics ? "あり" : "なし"}） <span class="hint">${esc(formatDateTime(t.addedAt))}</span> ${/^https?:\/\//i.test(t.url) ? `<a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">元動画</a>` : ""}</li>`).join("")}</ul>`
       : '<p class="hint">まだ追加した曲はありません。</p>'}`;
-    const refresh = "";
-    void autoRefresh;
     return page("曲を追加", `
 <p>ログイン中: <strong>${esc(member.username)}</strong> ｜ <a href="/share/mypage">マイページ</a> ｜ <a href="/share/library">ライブラリ</a></p>
 <form method="get" action="/share/add">
@@ -158,7 +155,6 @@ ${uploadJobsHtml}
 ${activeHtml}
 ${failedHtml}
 ${historyHtml}
-${refresh}
 <script type="module" src="/share/assets/altcha.js"></script>`);
   };
 
@@ -205,6 +201,28 @@ ${refresh}
 
   const hasQueueCapacity = (memberId: string, count: number): boolean =>
     count <= MAX_PENDING_ITEMS_PER_MEMBER && countPendingItems(deps.db, memberId) + count <= MAX_PENDING_ITEMS_PER_MEMBER;
+
+  const capacityError = async (member: Member, count: number): Promise<{ status: 409 | 429; message: string } | null> => {
+    if (countActiveJobs(deps.db, member.id) >= MAX_ACTIVE_JOBS) {
+      return { status: 429, message: `処理待ちのジョブが上限（${MAX_ACTIVE_JOBS}件）に達しています。完了後に再度お試しください。` };
+    }
+    if (!hasQueueCapacity(member.id, count)) {
+      return { status: 429, message: `処理待ちの曲数が上限（${MAX_PENDING_ITEMS_PER_MEMBER}曲）に達しています。完了後に再度お試しください。` };
+    }
+    if (!(await hasCapacity(member.id))) {
+      return { status: 409, message: "容量の上限に達しました。不要な曲を削除してから再度お試しください。" };
+    }
+    return null;
+  };
+
+  const enqueueItems = async (memberId: string, items: JobItemInput[]): Promise<boolean> => {
+    try {
+      await deps.enqueueDownload!(memberId, items);
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const renderChannelPreview = (member: Member, preview: ChannelPreview, msg = "", pageNumber = 0) => {
     const totalSec = preview.items.reduce((sum, c) => sum + Math.max(0, c.durationSec || 0), 0);
@@ -311,9 +329,7 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
     return `<h2>検索結果: ${esc(query)}</h2><form method="post" action="/share/add/batch" id="batch-form"><ul class="candidates">${cands.map((c, i) => candidateHtml(c, i)).join("")}</ul><p class="bulk-actions"><button type="button" id="select-all">すべて選択</button><button type="button" id="clear-all">選択解除</button><span id="selected-count" class="hint">0 曲選択</span></p><button type="submit" id="bulk-submit" disabled>選択した曲をまとめて追加</button></form>`;
   };
 
-  app.get("/share/add", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.get("/share/add", authed(current, async (c, member) => {
     const accepted = c.req.query("accepted");
     const notice = accepted === "batch"
       ? "まとめて追加を受け付けました。完了すると SimpleX に通知します。"
@@ -327,40 +343,32 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
     let body = c.req.query("uploaded") ? '<p class="msg">音源ファイルをアップロードしました。</p>' : notice ? `<p class="msg">${esc(notice)}</p>` : "";
     const query = c.req.query("q");
     if (query) body += await renderSearchResults(member, c.req.query("type") ?? "song", query);
-    return c.html(renderAdd(member, body, true));
-  });
+    return c.html(renderAdd(member, body));
+  }));
 
-  app.post("/share/add/artist-search", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/artist-search", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     if (!(await verifyCaptcha(form.altcha))) return c.html(renderAdd(member, '<p class="msg">確認（CAPTCHA）を完了してください。</p>'), 400);
     const body = await renderSearchResults(member, "artist", String(form.artistQuery ?? ""));
     return c.html(renderAdd(member, body));
-  });
+  }));
 
-  app.post("/share/add/album-search", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/album-search", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     if (!(await verifyCaptcha(form.altcha))) return c.html(renderAdd(member, '<p class="msg">確認（CAPTCHA）を完了してください。</p>'), 400);
     const body = await renderSearchResults(member, "album", String(form.albumQuery ?? ""));
     return c.html(renderAdd(member, body));
-  });
+  }));
 
-  app.post("/share/add/artist", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/artist", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     if (!(await verifyCaptcha(form.altcha))) return c.html(renderAdd(member, '<p class="msg">確認（CAPTCHA）を完了してください。</p>'), 400);
     const preview = await fetchChannelPreview(member, String(form.channel ?? "").trim());
     if (!preview.ok) return c.html(renderAdd(member, `<p class="msg">${esc(preview.message)}</p>`), preview.status);
     return c.redirect(`/share/add/channel/${preview.id}`, 303);
-  });
+  }));
 
-  app.post("/share/add/album", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/album", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     if (!(await verifyCaptcha(form.altcha))) return c.html(renderAdd(member, '<p class="msg">確認（CAPTCHA）を完了してください。</p>'), 400);
     const albumUrl = String(form.albumUrl ?? "").trim();
@@ -370,11 +378,9 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
     if (!result.items.length) return c.html(renderAdd(member, '<p class="msg">アルバムに追加できる曲が見つかりませんでした。</p>'), 404);
     const id = createChannelPreview(deps.db, member.id, { title: result.title || "Album", channelUrl: result.channelUrl || albumUrl, items: result.items, truncated: result.truncated });
     return c.redirect(`/share/add/channel/${id}`, 303);
-  });
+  }));
 
-  app.post("/share/add/search", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/search", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const query = String(form.query ?? "").trim();
     if (!query) return c.html(renderAdd(member, `<p class="msg">検索ワードを入力してください。</p>`), 400);
@@ -395,36 +401,21 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
 </form>
 `;
     return c.html(renderAdd(member, results));
-  });
+  }));
 
-  app.post("/share/add/batch", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/batch", authed(current, async (c, member) => {
     const form = await c.req.parseBody({ all: true });
     const items = parsePicked(form.pick);
     if (!items) return c.html(renderAdd(member, `<p class="msg">追加する曲を1〜20件選択してください。</p>`), 400);
     if (!deps.enqueueDownload) return c.html(renderAdd(member, `<p class="msg">曲の追加は現在利用できません。</p>`), 503);
-    if (countActiveJobs(deps.db, member.id) >= MAX_ACTIVE_JOBS) {
-      return c.html(renderAdd(member, `<p class="msg">処理待ちのジョブが上限（${MAX_ACTIVE_JOBS}件）に達しています。完了後に再度お試しください。</p>`), 429);
-    }
-    if (!hasQueueCapacity(member.id, items.length)) {
-      return c.html(renderAdd(member, `<p class="msg">処理待ちの曲数が上限（${MAX_PENDING_ITEMS_PER_MEMBER}曲）に達しています。完了後に再度お試しください。</p>`), 429);
-    }
-    if (!(await hasCapacity(member.id))) {
-      return c.html(renderAdd(member, `<p class="msg">容量の上限に達しました。不要な曲を削除してから再度お試しください。</p>`), 409);
-    }
-    try {
-      await deps.enqueueDownload(member.id, items);
-    } catch {
-      return c.html(renderAdd(member, `<p class="msg">追加の受付に失敗しました。</p>`), 502);
-    }
+    const capErr = await capacityError(member, items.length);
+    if (capErr) return c.html(renderAdd(member, `<p class="msg">${capErr.message}</p>`), capErr.status);
+    if (!(await enqueueItems(member.id, items))) return c.html(renderAdd(member, '<p class="msg">追加の受付に失敗しました。</p>'), 502);
     notifyMember(member, `【Nosvel】曲の追加を受け付けました（${items.length}曲）。完了後に通知します。`);
     return c.redirect("/share/add?accepted=batch", 303);
-  });
+  }));
 
-  app.post("/share/add/channel-search", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/channel-search", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     if (!(await verifyCaptcha(form.altcha))) {
       return c.html(renderAdd(member, `<p class="msg">確認（CAPTCHA）を完了してください。</p>`), 400);
@@ -462,11 +453,9 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
 <button type="submit">このチャンネルの動画一覧を取得</button>
 </form>`;
     return c.html(renderAdd(member, body));
-  });
+  }));
 
-  app.post("/share/add/channel", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/channel", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     if (!(await verifyCaptcha(form.altcha))) {
       return c.html(renderAdd(member, `<p class="msg">確認（CAPTCHA）を完了してください。</p>`), 400);
@@ -475,23 +464,19 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
     const preview = await fetchChannelPreview(member, raw);
     if (!preview.ok) return c.html(renderAdd(member, `<p class="msg">${esc(preview.message)}</p>`), preview.status);
     return c.redirect(`/share/add/channel/${preview.id}`, 303);
-  });
+  }));
 
-  app.get("/share/add/channel/:id", (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
-    const preview = getChannelPreview(deps.db, c.req.param("id"), member.id);
+  app.get("/share/add/channel/:id", authed(current, (c, member) => {
+    const preview = getChannelPreview(deps.db, c.req.param("id")!, member.id);
     if (!preview) {
       return c.html(renderAdd(member, `<p class="msg">確認画面の有効期限が切れました。もう一度チャンネル一覧を取得してください。</p>`), 404);
     }
     const page = Math.max(0, Number(c.req.query("page") ?? 0) || 0);
     return c.html(renderChannelPreview(member, preview, "", page));
-  });
+  }));
 
-  app.post("/share/add/channel/:id/confirm", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
-    const preview = getChannelPreview(deps.db, c.req.param("id"), member.id);
+  app.post("/share/add/channel/:id/confirm", authed(current, async (c, member) => {
+    const preview = getChannelPreview(deps.db, c.req.param("id")!, member.id);
     if (!preview) {
       return c.html(renderAdd(member, `<p class="msg">確認画面の有効期限が切れました。もう一度チャンネル一覧を取得してください。</p>`), 404);
     }
@@ -529,28 +514,15 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
       items.push(item);
     }
     if (!deps.enqueueDownload) return c.html(renderAdd(member, `<p class="msg">曲の追加は現在利用できません。</p>`), 503);
-    if (countActiveJobs(deps.db, member.id) >= MAX_ACTIVE_JOBS) {
-      return c.html(renderChannelPreview(member, preview, `処理待ちのジョブが上限（${MAX_ACTIVE_JOBS}件）に達しています。完了後に再度お試しください。`), 429);
-    }
-    if (!hasQueueCapacity(member.id, items.length)) {
-      return c.html(renderChannelPreview(member, preview, `処理待ちの曲数が上限（${MAX_PENDING_ITEMS_PER_MEMBER}曲）に達しています。完了後に再度お試しください。`), 429);
-    }
-    if (!(await hasCapacity(member.id))) {
-      return c.html(renderChannelPreview(member, preview, "容量の上限に達しました。不要な曲を削除してから再度お試しください。"), 409);
-    }
-    try {
-      await deps.enqueueDownload(member.id, items);
-    } catch {
-      return c.html(renderAdd(member, `<p class="msg">追加の受付に失敗しました。</p>`), 502);
-    }
+    const capErr = await capacityError(member, items.length);
+    if (capErr) return c.html(renderChannelPreview(member, preview, capErr.message), capErr.status);
+    if (!(await enqueueItems(member.id, items))) return c.html(renderAdd(member, '<p class="msg">追加の受付に失敗しました。</p>'), 502);
     deleteChannelPreview(deps.db, preview.id, member.id);
     notifyMember(member, `【Nosvel】チャンネルから${items.length}曲の追加を受け付けました。完了後に通知します。`);
     return c.redirect("/share/add?accepted=channel", 303);
-  });
+  }));
 
-  app.post("/share/add/url", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/url", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const rawUrl = String(form.url ?? "").trim();
     if (!isYoutubeVideoUrl(rawUrl) && normalizeYoutubeChannelInput(rawUrl)) {
@@ -560,29 +532,16 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
     if (!url) return c.html(renderAdd(member, `<p class="msg">URL が不正です（YouTube の動画 URL を指定してください。チャンネル・プレイリストは非対応です）。</p>`), 400);
     const uploader = String(form.uploader ?? "").trim().slice(0, 200);
     if (!deps.enqueueDownload) return c.html(renderAdd(member, `<p class="msg">曲の追加は現在利用できません。</p>`), 503);
-    if (countActiveJobs(deps.db, member.id) >= MAX_ACTIVE_JOBS) {
-      return c.html(renderAdd(member, `<p class="msg">処理待ちのジョブが上限（${MAX_ACTIVE_JOBS}件）に達しています。完了後に再度お試しください。</p>`), 429);
-    }
-    if (!hasQueueCapacity(member.id, 1)) {
-      return c.html(renderAdd(member, `<p class="msg">処理待ちの曲数が上限（${MAX_PENDING_ITEMS_PER_MEMBER}曲）に達しています。完了後に再度お試しください。</p>`), 429);
-    }
-    if (!(await hasCapacity(member.id))) {
-      return c.html(renderAdd(member, `<p class="msg">容量の上限に達しました。不要な曲を削除してから再度お試しください。</p>`), 409);
-    }
+    const capErr = await capacityError(member, 1);
+    if (capErr) return c.html(renderAdd(member, `<p class="msg">${capErr.message}</p>`), capErr.status);
     const item: JobItemInput = { url };
     if (uploader) item.uploader = uploader;
-    try {
-      await deps.enqueueDownload(member.id, [item]);
-    } catch {
-      return c.html(renderAdd(member, `<p class="msg">追加の受付に失敗しました。</p>`), 502);
-    }
+    if (!(await enqueueItems(member.id, [item]))) return c.html(renderAdd(member, '<p class="msg">追加の受付に失敗しました。</p>'), 502);
     notifyMember(member, "【Nosvel】曲の追加を受け付けました（1曲）。完了後に通知します。");
     return c.redirect("/share/add?accepted=single", 303);
-  });
+  }));
 
-  app.post("/share/add/cancel", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/cancel", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const jobId = String(form.jobId ?? "").trim();
     const result = jobId ? cancelJob(deps.db, member.id, jobId) : null;
@@ -592,44 +551,29 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
       return c.html(renderAdd(member, `<p class="msg">キャンセルを受け付けました。実行中の曲は完了後に停止します。</p>`));
     }
     return c.html(renderAdd(member, `<p class="msg">待機中のジョブをキャンセルしました。</p>`));
-  });
+  }));
 
-  app.post("/share/add/retry", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/retry", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const itemId = String(form.itemId ?? "").trim();
     if (!itemId) return c.html(renderAdd(member, `<p class="msg">再追加する曲が指定されていません。</p>`), 400);
     if (!deps.enqueueDownload) return c.html(renderAdd(member, `<p class="msg">曲の追加は現在利用できません。</p>`), 503);
     const item = findRetryItem(deps.db, member.id, itemId);
     if (!item) return c.html(renderAdd(member, `<p class="msg">再追加する曲が見つかりませんでした。</p>`), 404);
-    if (countActiveJobs(deps.db, member.id) >= MAX_ACTIVE_JOBS) {
-      return c.html(renderAdd(member, `<p class="msg">処理待ちのジョブが上限（${MAX_ACTIVE_JOBS}件）に達しています。完了後に再度お試しください。</p>`), 429);
-    }
-    if (!hasQueueCapacity(member.id, 1)) {
-      return c.html(renderAdd(member, `<p class="msg">処理待ちの曲数が上限（${MAX_PENDING_ITEMS_PER_MEMBER}曲）に達しています。完了後に再度お試しください。</p>`), 429);
-    }
-    if (!(await hasCapacity(member.id))) {
-      return c.html(renderAdd(member, `<p class="msg">容量の上限に達しました。不要な曲を削除してから再度お試しください。</p>`), 409);
-    }
-    try {
-      await deps.enqueueDownload(member.id, [item]);
-    } catch {
-      return c.html(renderAdd(member, `<p class="msg">再追加の受付に失敗しました。</p>`), 502);
-    }
+    const capErr = await capacityError(member, 1);
+    if (capErr) return c.html(renderAdd(member, `<p class="msg">${capErr.message}</p>`), capErr.status);
+    if (!(await enqueueItems(member.id, [item]))) return c.html(renderAdd(member, '<p class="msg">再追加の受付に失敗しました。</p>'), 502);
     dismissFailedItem(deps.db, member.id, itemId);
     notifyMember(member, "【Nosvel】失敗した曲の再追加を受け付けました。完了後に通知します。");
     return c.redirect("/share/add?accepted=retry", 303);
-  });
+  }));
 
-  app.post("/share/add/dismiss", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/add/dismiss", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const itemId = String(form.itemId ?? "").trim();
     if (!itemId || !dismissFailedItem(deps.db, member.id, itemId)) {
       return c.html(renderAdd(member, `<p class="msg">対象の失敗した曲が見つかりませんでした。</p>`), 404);
     }
     return c.redirect("/share/add", 303);
-  });
+  }));
 }

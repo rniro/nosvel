@@ -3,14 +3,12 @@ import { findActiveById } from "../members.js";
 import { addPlaylistItem, canViewPlaylist, createPlaylist, deletePlaylist, getPlaylist, listPlaylistItems, listPlaylists, removePlaylistItem, renamePlaylist } from "../playlists.js";
 import { listAddedTracks } from "../downloadJobs.js";
 import { page, esc } from "./html.js";
-import type { PortalContext } from "./context.js";
+import { authed, type PortalContext } from "./context.js";
 
 export function registerPlaylists(app: Hono, ctx: PortalContext): void {
   const { deps, current } = ctx;
 
-  app.get("/share/lists", (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.get("/share/lists", authed(current, (c, member) => {
     const lists = listPlaylists(deps.db, member.id);
     const html = lists.length ? `<ul>${lists.map((pl) => `<li><a href="/share/lists/${esc(pl.id)}">${esc(pl.name)}</a>（${pl.itemCount}曲）</li>`).join("")}</ul>` : '<p class="hint">プレイリストはまだありません。</p>';
     return c.html(page("マイプレイリスト", `
@@ -21,21 +19,17 @@ export function registerPlaylists(app: Hono, ctx: PortalContext): void {
 </form>
 <h2>プレイリスト一覧</h2>
 ${html}`));
-  });
+  }));
 
-  app.post("/share/lists/create", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/lists/create", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const res = createPlaylist(deps.db, member.id, String(form.name ?? ""));
     if (!res.ok) return c.html(page("マイプレイリスト", `<p class="msg">${esc(res.reason)}</p><p><a href="/share/lists">戻る</a></p>`), 400);
     return c.redirect(`/share/lists/${res.id}`, 303);
-  });
+  }));
 
-  app.get("/share/lists/:id", (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
-    const pl = getPlaylist(deps.db, c.req.param("id"));
+  app.get("/share/lists/:id", authed(current, (c, member) => {
+    const pl = getPlaylist(deps.db, c.req.param("id")!);
     if (!pl) return c.html(page("プレイリスト", '<p class="msg">プレイリストが見つかりません。</p>'), 404);
     if (!canViewPlaylist(deps.db, member.id, pl)) return c.html(page("プレイリスト", '<p class="msg">このプレイリストは本人とフレンドだけに公開されています。</p>'), 403);
     const owner = findActiveById(deps.db, pl.memberId);
@@ -52,32 +46,28 @@ ${html}`));
 ${itemsHtml}
 ${addHtml}
 ${ownerHtml}`));
-  });
+  }));
 
-  app.post("/share/lists/:id/rename", async (c) => {
-    const member = current(c); if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/lists/:id/rename", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
-    if (!renamePlaylist(deps.db, member.id, c.req.param("id"), String(form.name ?? ""))) return c.html(page("プレイリスト", '<p class="msg">名前を変更できませんでした。</p>'), 400);
-    return c.redirect(`/share/lists/${c.req.param("id")}`, 303);
-  });
+    if (!renamePlaylist(deps.db, member.id, c.req.param("id")!, String(form.name ?? ""))) return c.html(page("プレイリスト", '<p class="msg">名前を変更できませんでした。</p>'), 400);
+    return c.redirect(`/share/lists/${c.req.param("id")!}`, 303);
+  }));
 
-  app.post("/share/lists/:id/delete", (c) => {
-    const member = current(c); if (!member) return c.redirect("/share/login", 303);
-    deletePlaylist(deps.db, member.id, c.req.param("id"));
+  app.post("/share/lists/:id/delete", authed(current, (c, member) => {
+    deletePlaylist(deps.db, member.id, c.req.param("id")!);
     return c.redirect("/share/lists", 303);
-  });
+  }));
 
-  app.post("/share/lists/:id/add", async (c) => {
-    const member = current(c); if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/lists/:id/add", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
-    addPlaylistItem(deps.db, member.id, c.req.param("id"), String(form.trackId ?? ""));
-    return c.redirect(`/share/lists/${c.req.param("id")}`, 303);
-  });
+    addPlaylistItem(deps.db, member.id, c.req.param("id")!, String(form.trackId ?? ""));
+    return c.redirect(`/share/lists/${c.req.param("id")!}`, 303);
+  }));
 
-  app.post("/share/lists/:id/remove", async (c) => {
-    const member = current(c); if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/lists/:id/remove", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
-    removePlaylistItem(deps.db, member.id, c.req.param("id"), String(form.itemId ?? ""));
-    return c.redirect(`/share/lists/${c.req.param("id")}`, 303);
-  });
+    removePlaylistItem(deps.db, member.id, c.req.param("id")!, String(form.itemId ?? ""));
+    return c.redirect(`/share/lists/${c.req.param("id")!}`, 303);
+  }));
 }

@@ -5,6 +5,7 @@ import type { Member } from "./members.js";
 import { findByUsername, findActiveById, revokeMemberSessions } from "./members.js";
 import { consumePasswordResetToken, findUsablePasswordResetToken, issuePasswordResetToken, restorePasswordResetToken } from "./invites.js";
 import { TERMS_BODY, PRIVACY_BODY, OPERATOR_LABEL, CONTACT_LABEL } from "./portal/siteContent.js";
+import { authed } from "./portal/context.js";
 
 type ExtraDeps = {
   db: DatabaseSync;
@@ -89,14 +90,10 @@ ${PRIVACY_BODY}
     deps.audit?.(member.id, "account.password_reset");
     return c.html(page("パスワード再設定", "<p class=\"msg\">パスワードを再設定しました。</p><p><a href=\"/share/login\">ログインする</a></p>"));
   });
-  app.get("/share/feedback", (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.get("/share/feedback", authed(current, (c, member) => {
     return c.html(page("フィードバック", "<form method=\"post\" action=\"/share/feedback\"><label>要望・不具合・感想（2000文字まで）<textarea name=\"body\" rows=\"6\" maxlength=\"2000\" required></textarea></label><button type=\"submit\">送信</button></form>"));
-  });
-  app.post("/share/feedback", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  }));
+  app.post("/share/feedback", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const body = String(form.body ?? "").trim();
     if (!body || body.length > 2000) return c.html(page("フィードバック", "<p class=\"msg\">1〜2000文字で入力してください。</p>"), 400);
@@ -104,11 +101,9 @@ ${PRIVACY_BODY}
     deps.audit?.(member.id, "feedback.create");
     void deps.notifyAdmins?.("【Nosvel】フィードバック（" + member.username + "）\n" + body.slice(0, 1500)).catch(() => {});
     return c.html(page("フィードバック", "<p class=\"msg\">送信しました。ありがとうございます。</p>"));
-  });
-  app.get("/share/announcements", (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  }));
+  app.get("/share/announcements", authed(current, (c, member) => {
     const rows = deps.db.prepare("SELECT body, created_at FROM announcements WHERE active = 1 ORDER BY created_at DESC LIMIT 20").all() as { body: string; created_at: string }[];
     return c.html(page("お知らせ", rows.length ? "<ul>" + rows.map((r) => "<li><strong>" + esc(r.created_at.slice(0, 16).replace("T", " ")) + "</strong><br>" + esc(r.body) + "</li>").join("") + "</ul>" : "<p class=\"hint\">お知らせはありません。</p>"));
-  });
+  }));
 }

@@ -1,14 +1,12 @@
 import type { Hono } from "hono";
 import { page, esc } from "./html.js";
-import type { PortalContext, PortalDeps } from "./context.js";
+import { authed, type PortalContext, type PortalDeps } from "./context.js";
 import { findActiveById } from "../members.js";
 
 export function registerLibrary(app: Hono, ctx: PortalContext): void {
   const { deps, current, reportPortalError, notifyMember } = ctx;
 
-  app.post("/share/upload", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/upload", authed(current, async (c, member) => {
     if (!deps.uploadStream) return c.text("アップロードは現在利用できません", 503);
     const rawName = c.req.header("x-file-name");
     if (!rawName) return c.text("Bad Request", 400);
@@ -31,14 +29,12 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
     }
     notifyMember(member, "【Nosvel】音源ファイルをアップロードしました: " + name);
     return c.redirect("/share/add?uploaded=1", 303);
-  });
+  }));
 
-  app.get("/share/library/song/:id", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.get("/share/library/song/:id", authed(current, async (c, member) => {
     if (!deps.library?.song) return c.html(page("曲の詳細", '<p class="msg">曲の詳細は利用できません。</p>'), 503);
     let song: Awaited<ReturnType<NonNullable<NonNullable<PortalDeps["library"]>["song"]>>> = null;
-    try { song = await deps.library.song(member.id, c.req.param("id")); }
+    try { song = await deps.library.song(member.id, c.req.param("id")!); }
     catch (err) { reportPortalError(c, "曲詳細", err); return c.html(page("曲の詳細", '<p class="msg">曲の取得に失敗しました。</p>'), 502); }
     if (!song) return c.html(page("曲の詳細", '<p class="msg">曲が見つかりませんでした。</p>'), 404);
     const streamSrc = "/share/library/stream/" + esc(song.id) + (deps.issueStreamToken ? "?token=" + encodeURIComponent(deps.issueStreamToken(member.id, song.id)) : "");
@@ -49,7 +45,7 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
 <audio controls preload="metadata" src="${streamSrc}"></audio>
 <h2>歌詞</h2>
 ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞ファイルはありません。</p>'}`));
-  });
+  }));
 
   app.get("/share/library/stream/:id", async (c) => {
     const token = c.req.query("token") ?? "";
@@ -73,9 +69,7 @@ ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞フ
     return new Response(upstream.body, { status: upstream.status, headers });
   });
 
-  app.get("/share/library", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.get("/share/library", authed(current, async (c, member) => {
     const q = (c.req.query("q") ?? "").trim();
     const pageRaw = Number(c.req.query("page") ?? "1");
     const pageNumber = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
@@ -133,11 +127,9 @@ ${albumHtml}
 <h2>曲</h2>
 ${songHtml}
 ${dupHtml}`));
-  });
+  }));
 
-  app.post("/share/library/dedupe", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/library/dedupe", authed(current, async (c, member) => {
     if (!deps.library?.deleteSong) return c.html(page("ライブラリ検索", '<p class="msg">曲を削除できませんでした。</p>'), 503);
     let songs: { id: string; title: string; artist: string; album: string }[] = [];
     try { songs = await deps.library.songs(member.id); }
@@ -156,11 +148,9 @@ ${dupHtml}`));
     }
     deps.audit?.(member.id, "library.dedupe", String(deleted));
     return c.html(page("ライブラリ検索", `<p class="msg">重複候補を整理しました。</p><p><a href="/share/library">ライブラリへ戻る</a></p>`));
-  });
+  }));
 
-  app.post("/share/library/delete", async (c) => {
-    const member = current(c);
-    if (!member) return c.redirect("/share/login", 303);
+  app.post("/share/library/delete", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     const songId = String(form.songId ?? "").trim();
     if (!songId || !deps.library?.deleteSong) return c.html(page("ライブラリ検索", '<p class="msg">曲を削除できませんでした。</p>'), 400);
@@ -173,5 +163,5 @@ ${dupHtml}`));
     }
     deps.audit?.(member.id, "library.delete", songId);
     return c.redirect("/share/library?deleted=1", 303);
-  });
+  }));
 }

@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { TrackResult } from "./pipeline.js";
+import { createSerialQueue } from "./jobUtils.js";
 
 export type UploadJobStatus = "queued" | "running" | "done" | "failed";
 
@@ -101,10 +102,6 @@ function markFinished(
   db.prepare("UPDATE upload_jobs SET status = ?, error = ?, finished_at = ? WHERE id = ?").run(status, error, now.toISOString(), id);
 }
 
-export function deleteUploadJobRows(db: DatabaseSync, id: string): void {
-  db.prepare("DELETE FROM upload_jobs WHERE id = ?").run(id);
-}
-
 export type UploadWorkerDeps = {
   db: DatabaseSync;
   uploadDir: string;
@@ -125,8 +122,7 @@ export type UploadWorker = {
 export function createUploadWorker(deps: UploadWorkerDeps): UploadWorker {
   const db = deps.db;
   const now = deps.now ?? (() => new Date());
-  const scheduled = new Set<string>();
-  let tail: Promise<void> = Promise.resolve();
+  const queue = createSerialQueue();
 
   async function deliver(memberId: string, text: string): Promise<void> {
     try {
@@ -179,16 +175,8 @@ export function createUploadWorker(deps: UploadWorkerDeps): UploadWorker {
     }
   }
 
-  function schedule(jobId: string): void {
-    if (scheduled.has(jobId)) return;
-    scheduled.add(jobId);
-    tail = tail
-      .then(() => runJob(jobId), () => runJob(jobId))
-      .catch((err) => deps.reportError?.("アップロードジョブ", err, { jobId }))
-      .finally(() => {
-        scheduled.delete(jobId);
-      });
-  }
+  const schedule = (jobId: string): void =>
+    queue.schedule(jobId, () => runJob(jobId), (err) => deps.reportError?.("アップロードジョブ", err, { jobId }));
 
   return {
     enqueue(jobId: string) {
@@ -199,7 +187,7 @@ export function createUploadWorker(deps: UploadWorkerDeps): UploadWorker {
       for (const jobId of listQueuedUploadJobIds(db)) schedule(jobId);
     },
     idle() {
-      return tail;
+      return queue.idle();
     },
   };
 }

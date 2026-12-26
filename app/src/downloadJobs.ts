@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { TrackResult } from "./pipeline.js";
+import { createSerialQueue } from "./jobUtils.js";
 
 export const MAX_DOWNLOAD_JOB_ITEMS = 5000;
 export const MAX_PENDING_ITEMS_PER_MEMBER = 500;
@@ -437,24 +438,26 @@ function buildCompletionMessage(
 export function createDownloadWorker(deps: DownloadWorkerDeps): DownloadWorker {
   const db = deps.db;
   const now = deps.now ?? (() => new Date());
-  let tail: Promise<void> = Promise.resolve();
-  const scheduled = new Set<string>();
+  const queue = createSerialQueue();
   let notificationTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function flushPendingNotifications(label: string): void {
+    const pending = listPendingNotificationJobs(db);
+    if (!pending.length) return;
+    queue.push(
+      async () => { for (const job of pending) await deliverNotification(job.id); },
+      (err) => {
+        console.error(label, err);
+        deps.reportError?.("SimpleX 通知再送", err);
+      },
+    );
+  }
 
   function scheduleNotificationRetry(): void {
     if (notificationTimer) return;
     notificationTimer = setTimeout(() => {
       notificationTimer = null;
-      const pending = listPendingNotificationJobs(db);
-      if (!pending.length) return;
-      tail = tail
-        .then(async () => {
-          for (const job of pending) await deliverNotification(job.id);
-        })
-        .catch((err) => {
-          console.error("notification retry failed", err);
-          deps.reportError?.("SimpleX 通知再送", err);
-        });
+      flushPendingNotifications("notification retry failed");
     }, deps.notificationRetryMs ?? 60_000);
     (notificationTimer as { unref?: () => void }).unref?.();
   }
@@ -501,6 +504,16 @@ export function createDownloadWorker(deps: DownloadWorkerDeps): DownloadWorker {
     await deliverNotification(jobId);
   }
 
+  async function rescanIfDone(items: DownloadJobItem[]): Promise<void> {
+    if (!items.some((i) => i.status === "done")) return;
+    try {
+      await deps.rescan();
+    } catch (err) {
+      console.error("scan failed", err);
+      deps.reportError?.("Navidrome スキャン", err);
+    }
+  }
+
   async function runJob(jobId: string): Promise<void> {
     const job = getDownloadJob(db, jobId);
     if (!job || job.status !== "queued") return;
@@ -539,14 +552,7 @@ export function createDownloadWorker(deps: DownloadWorkerDeps): DownloadWorker {
         }
       }
       const finalItems = listJobItems(db, jobId);
-      if (finalItems.some((i) => i.status === "done")) {
-        try {
-          await deps.rescan();
-        } catch (err) {
-          console.error("scan failed", err);
-          deps.reportError?.("Navidrome スキャン", err);
-        }
-      }
+      await rescanIfDone(finalItems);
       await finalizeJob(jobId, job.memberId, finalItems, now());
     } catch (err) {
       console.error("download job crashed", err);
@@ -560,14 +566,7 @@ export function createDownloadWorker(deps: DownloadWorkerDeps): DownloadWorker {
           }
         }
         const finalItems = listJobItems(db, jobId);
-        if (finalItems.some((i) => i.status === "done")) {
-          try {
-            await deps.rescan();
-          } catch (rescanErr) {
-            console.error("scan failed", rescanErr);
-            deps.reportError?.("Navidrome スキャン", rescanErr);
-          }
-        }
+        await rescanIfDone(finalItems);
         await finalizeJob(jobId, job.memberId, finalItems, at);
       } catch (cleanupErr) {
         console.error("download job cleanup failed", cleanupErr);
@@ -576,16 +575,8 @@ export function createDownloadWorker(deps: DownloadWorkerDeps): DownloadWorker {
     }
   }
 
-  function schedule(jobId: string): void {
-    if (scheduled.has(jobId)) return;
-    scheduled.add(jobId);
-    tail = tail
-      .then(() => runJob(jobId), () => runJob(jobId))
-      .catch((err) => console.error("download job failed", err))
-      .finally(() => {
-        scheduled.delete(jobId);
-      });
-  }
+  const schedule = (jobId: string): void =>
+    queue.schedule(jobId, () => runJob(jobId), (err) => console.error("download job failed", err));
 
   return {
     enqueue(memberId, items) {
@@ -598,20 +589,10 @@ export function createDownloadWorker(deps: DownloadWorkerDeps): DownloadWorker {
       pruneDownloadHistory(db, now());
       resetInterruptedJobs(db);
       for (const id of listQueuedJobIds(db)) schedule(id);
-      const pending = listPendingNotificationJobs(db);
-      if (pending.length) {
-        tail = tail
-          .then(async () => {
-            for (const job of pending) await deliverNotification(job.id);
-          })
-          .catch((err) => {
-            console.error("notification flush failed", err);
-            deps.reportError?.("SimpleX 通知再送", err);
-          });
-      }
+      flushPendingNotifications("notification flush failed");
     },
     idle() {
-      return tail;
+      return queue.idle();
     },
   };
 }
