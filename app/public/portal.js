@@ -222,4 +222,63 @@
     if (retest) retest.addEventListener("click", netTest);
     netTest();
   }
+
+  const ensureWebPushSubscription = async () => {
+    if (!window.isSecureContext) throw new Error("HTTPSでアクセスしてください");
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      throw new Error("このブラウザはWeb通知に対応していません");
+    }
+    const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+    if (permission !== "granted") throw new Error("通知が許可されていません。ブラウザ設定で通知を許可してください");
+    const reg = await navigator.serviceWorker.ready;
+    const keyRes = await fetch("/share/api/push/public-key");
+    const keyData = await keyRes.json().catch(() => ({}));
+    if (!keyRes.ok || !keyData.publicKey) throw new Error("通知の公開鍵を取得できませんでした");
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBuf(keyData.publicKey) });
+    }
+    return sub.toJSON();
+  };
+
+  const enablePush = document.getElementById("enable-push");
+  if (enablePush) {
+    enablePush.addEventListener("click", async () => {
+      const msg = document.getElementById("push-msg");
+      enablePush.disabled = true;
+      if (msg) { msg.hidden = false; msg.textContent = "通知を設定中..."; }
+      try {
+        const subscription = await ensureWebPushSubscription();
+        const res = await fetch("/share/api/push/subscribe", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ subscription }),
+        });
+        if (!res.ok) throw new Error("通知の登録に失敗しました");
+        if (msg) msg.textContent = "通知を有効にしました";
+        location.href = "/share/mypage";
+      } catch (e) {
+        if (msg) msg.textContent = e instanceof Error ? e.message : "通知を有効にできませんでした";
+        enablePush.disabled = false;
+      }
+    });
+  }
+
+  const registerForm = document.getElementById("register-form");
+  if (registerForm) {
+    const pushInput = document.getElementById("push-subscription");
+    const msg = document.getElementById("push-msg");
+    registerForm.addEventListener("submit", async (e) => {
+      if (pushInput && pushInput.value) return;
+      e.preventDefault();
+      if (msg) { msg.hidden = false; msg.textContent = "通知を設定中..."; }
+      try {
+        const subscription = await ensureWebPushSubscription();
+        if (pushInput) pushInput.value = JSON.stringify(subscription);
+        HTMLFormElement.prototype.submit.call(registerForm);
+      } catch (err) {
+        if (msg) msg.textContent = err instanceof Error ? err.message : "通知を有効にできませんでした";
+      }
+    });
+  }
 })();

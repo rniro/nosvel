@@ -146,6 +146,25 @@ export function migrate(db: DatabaseSync): void {
       member_id TEXT PRIMARY KEY REFERENCES members(id),
       revoked_before INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL REFERENCES members(id),
+      endpoint TEXT NOT NULL UNIQUE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_push_subscriptions_member ON push_subscriptions(member_id);
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL REFERENCES members(id),
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      read_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_notifications_member ON notifications(member_id, created_at DESC);
     CREATE TABLE IF NOT EXISTS passkeys (
       id TEXT PRIMARY KEY,
       member_id TEXT NOT NULL REFERENCES members(id),

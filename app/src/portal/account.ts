@@ -21,7 +21,7 @@ import {
   requestFriend,
 } from "../friends.js";
 import { countPasskeys, deletePasskey, listPasskeys } from "../passkeys.js";
-import { deletePlaylist, listPlaylists } from "../playlists.js";
+import { listPlaylists } from "../playlists.js";
 import { listAddedTracks } from "../downloadJobs.js";
 import { page, esc, formatDateTime } from "./html.js";
 import { authed, type PortalContext } from "./context.js";
@@ -172,7 +172,7 @@ ${listHtml}`));
     return c.redirect("/share/mypage", 303);
   }));
 
-  app.get("/share/avatar/:id", authed(current, async (c, member) => {
+  app.get("/share/avatar/:id", authed(current, async (c) => {
     if (!deps.avatar) return c.text("Not found", 404);
     const target = findActiveById(deps.db, c.req.param("id")!);
     if (!target) return c.text("Not found", 404);

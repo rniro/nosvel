@@ -111,6 +111,8 @@ export function deleteMemberAccount(db: DatabaseSync, memberId: string, now: Dat
   db.exec("BEGIN");
   try {
     db.prepare("DELETE FROM member_simplex_contacts WHERE member_id = ?").run(memberId);
+    db.prepare("DELETE FROM push_subscriptions WHERE member_id = ?").run(memberId);
+    db.prepare("DELETE FROM notifications WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM friendships WHERE requester_id = ? OR addressee_id = ?").run(memberId, memberId);
     db.prepare("DELETE FROM download_items WHERE job_id IN (SELECT id FROM download_jobs WHERE member_id = ?)").run(memberId);
     db.prepare("DELETE FROM download_jobs WHERE member_id = ?").run(memberId);

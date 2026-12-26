@@ -25,6 +25,9 @@ export type Config = {
   enableYoutubeDownload: boolean;
   downloadMaxBytes: number;
   mediaProcessorUrl: string | null;
+  webPushPublicKey: string;
+  webPushPrivateKey: string;
+  webPushSubject: string;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -63,5 +66,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     enableYoutubeDownload: env.ENABLE_YOUTUBE_DOWNLOAD !== "0",
     downloadMaxBytes: Math.max(1_000_000, Number(env.DOWNLOAD_MAX_BYTES ?? 1024 ** 3) || 1024 ** 3),
     mediaProcessorUrl: env.MEDIA_PROCESSOR_URL?.trim().replace(/\/+$/, "") || null,
+    webPushPublicKey: env.WEB_PUSH_PUBLIC_KEY?.trim() || "",
+    webPushPrivateKey: env.WEB_PUSH_PRIVATE_KEY?.trim() || "",
+    webPushSubject: env.WEB_PUSH_SUBJECT?.trim() || env.OPERATOR_CONTACT?.trim() || "mailto:operator@localhost",
   };
 }

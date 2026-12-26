@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { TrackResult } from "./pipeline.js";
-import { createSerialQueue } from "./jobUtils.js";
+import { createSerialQueue } from "./queue.js";
 
 export const MAX_DOWNLOAD_JOB_ITEMS = 5000;
 export const MAX_PENDING_ITEMS_PER_MEMBER = 500;

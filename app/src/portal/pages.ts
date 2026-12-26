@@ -139,7 +139,8 @@ ${announcementHtml(deps.db)}
 
   app.get("/share/join", (c) =>
     c.html(page("新規参加", `
-<p><img src="/share/assets/simplex-chat.png" alt="" width="40" height="53"> 確認（CAPTCHA）を完了すると、SimpleX の参加リンクが発行されます。有効期限は 10 分・1 回限りです。</p>
+<p>確認（CAPTCHA）を完了すると、Web参加登録リンクが発行されます。有効期限は 10 分・1 回限りです。</p>
+<p>参加登録にはWeb通知の有効化が必要です。通知は登録時に許可してください。</p>
 <form id="join">
   <altcha-widget challenge="/share/api/altcha"></altcha-widget>
   <button type="submit">参加リンクを発行</button>
@@ -153,14 +154,7 @@ ${announcementHtml(deps.db)}
   <p><a id="shortLink" href="#"></a></p>
   <p><button type="button" id="copyShort">短縮リンクをコピー</button></p>
   <div id="qr"></div>
-  <p class="hint">SimpleX Chat で開いてください。リンクは 10 分間有効で、1 回だけ使えます。短縮リンクを開くと SimpleX のリンクに転送されます。</p>
-  <h2><img src="/share/assets/simplex-chat.png" alt="" width="32" height="42"> SimpleX Chat をまだ入れていない方</h2>
-  <ul>
-    <li><a href="https://apps.apple.com/app/simplex-chat/id1605771084" rel="noopener noreferrer">iPhone / iPad（App Store）</a></li>
-    <li><a href="https://play.google.com/store/apps/details?id=chat.simplex.app" rel="noopener noreferrer">Android（Google Play）</a></li>
-    <li><a href="https://f-droid.org/packages/chat.simplex.app/" rel="noopener noreferrer">Android（F-Droid）</a></li>
-    <li><a href="https://simplex.chat/downloads/" rel="noopener noreferrer">PC（Windows / macOS / Linux）とその他</a></li>
-  </ul>
+  <p class="hint">ブラウザで開いて登録してください。リンクは 10 分間有効で、1 回だけ使えます。SimpleX連携は登録後にマイページから任意で設定できます。</p>
 </section>
 <script type="module" src="/share/assets/altcha.js"></script>
 `)),
@@ -175,10 +169,11 @@ ${announcementHtml(deps.db)}
     if (!(await verifyAltchaOnce(body.payload))) return c.json({ error: "確認に失敗しました。もう一度お試しください" }, 400);
     const g = deps.guard.check(ip);
     if (!g.ok) return c.json({ error: g.reason }, 429);
-    if (!deps.issueInvite) return c.json({ error: "参加リンクの発行は現在準備中です" }, 503);
+    const issueInvite = deps.issueWebInvite ?? deps.issueInvite;
+    if (!issueInvite) return c.json({ error: "参加リンクの発行は現在準備中です" }, 503);
     let link: string | null;
     try {
-      link = await deps.issueInvite(ip);
+      link = await issueInvite(ip);
     } catch {
       link = null;
     }
@@ -218,6 +213,7 @@ ${announcementHtml(deps.db)}
 <li><a href="https://altcha.org/" rel="noopener noreferrer">ALTCHA</a>（altcha / altcha-lib） — MIT</li>
 <li><a href="https://github.com/soldair/node-qrcode" rel="noopener noreferrer">node-qrcode</a> — MIT</li>
 <li><a href="https://github.com/websockets/ws" rel="noopener noreferrer">ws</a> — MIT</li>
+<li><a href="https://github.com/web-push-libs/web-push" rel="noopener noreferrer">web-push</a> — MPL-2.0</li>
 <li><a href="https://nodejs.org/" rel="noopener noreferrer">Node.js</a> — MIT</li>
 <li><a href="https://sqlite.org/" rel="noopener noreferrer">SQLite</a> — Public Domain</li>
 </ul>

@@ -18,11 +18,13 @@
     "altcha-lib": "^2.10.0",
     "hono": "^5.0.5",
     "qrcode": "^1.5.4",
+    "web-push": "^4.0.0",
     "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
+    "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",

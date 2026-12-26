@@ -183,7 +183,8 @@ describe("portal", () => {
     const join = await a.app.request("/share/join");
     const joinHtml = await join.text();
     expect(joinHtml).toContain("参加リンク");
-    expect(joinHtml).toContain("simplex.chat/downloads");
+    expect(joinHtml).toContain("Web参加登録");
+    expect(joinHtml).toContain("SimpleX");
     expect(joinHtml).toContain("/share/credits");
   });
 

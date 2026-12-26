@@ -12,6 +12,8 @@ import { registerAccount } from "./portal/account.js";
 import { registerPlaylists } from "./portal/playlists.js";
 import { registerLibrary } from "./portal/library.js";
 import { registerAdd } from "./portal/add.js";
+import { registerPush } from "./portal/push.js";
+import { registerWebRegistration } from "./portal/register.js";
 
 export type { PortalDeps } from "./portal/context.js";
 
@@ -70,7 +72,28 @@ export function createPortalApp(deps: PortalDeps): Hono {
     c.res = new Response(c.res.body, { status: c.res.status, headers });
   });
 
+  app.use("/share/*", async (c, next) => {
+    const push = deps.push;
+    if (!push) return next();
+    const member = ctx.current(c);
+    if (!member || push.hasSubscription(member.id)) return next();
+    const path = new URL(c.req.url).pathname;
+    const allowed = path === "/share/push-required"
+      || path === "/share/api/push/public-key"
+      || path === "/share/api/push/subscribe"
+      || path === "/share/logout"
+      || path === "/share/login"
+      || path === "/share/sw.js"
+      || path.startsWith("/share/auth/")
+      || path.startsWith("/share/assets/");
+    if (allowed) return next();
+    if (c.req.method === "GET" || c.req.method === "HEAD") return c.redirect("/share/push-required", 303);
+    return c.text("通知の有効化が必要です", 403);
+  });
+
   registerPages(app, ctx);
+  registerPush(app, ctx);
+  registerWebRegistration(app, ctx);
   registerAssets(app, ctx);
   registerAuth(app, ctx);
   registerAccount(app, ctx);

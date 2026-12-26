@@ -305,7 +305,7 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
     return { ok: true, id };
   };
 
-  const renderSearchResults = async (member: Member, typeRaw: string, rawQuery: string) => {
+  const renderSearchResults = async (typeRaw: string, rawQuery: string) => {
     const query = rawQuery.trim();
     if (!query) return '<p class="msg">検索ワードを入力してください。</p>';
     if (typeRaw === "artist") {
@@ -342,21 +342,21 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
             : "";
     let body = c.req.query("uploaded") ? '<p class="msg">音源ファイルをアップロードしました。</p>' : notice ? `<p class="msg">${esc(notice)}</p>` : "";
     const query = c.req.query("q");
-    if (query) body += await renderSearchResults(member, c.req.query("type") ?? "song", query);
+    if (query) body += await renderSearchResults(c.req.query("type") ?? "song", query);
     return c.html(renderAdd(member, body));
   }));
 
   app.post("/share/add/artist-search", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     if (!(await verifyCaptcha(form.altcha))) return c.html(renderAdd(member, '<p class="msg">確認（CAPTCHA）を完了してください。</p>'), 400);
-    const body = await renderSearchResults(member, "artist", String(form.artistQuery ?? ""));
+    const body = await renderSearchResults("artist", String(form.artistQuery ?? ""));
     return c.html(renderAdd(member, body));
   }));
 
   app.post("/share/add/album-search", authed(current, async (c, member) => {
     const form = await c.req.parseBody();
     if (!(await verifyCaptcha(form.altcha))) return c.html(renderAdd(member, '<p class="msg">確認（CAPTCHA）を完了してください。</p>'), 400);
-    const body = await renderSearchResults(member, "album", String(form.albumQuery ?? ""));
+    const body = await renderSearchResults("album", String(form.albumQuery ?? ""));
     return c.html(renderAdd(member, body));
   }));
 

@@ -1,56 +1,10 @@
 import type { Context } from "hono";
-import type { DatabaseSync } from "node:sqlite";
 import type { Member } from "../members.js";
 import { findActiveById, sessionsRevokedBefore } from "../members.js";
 import { issuedAt, readCookie } from "../session.js";
-import type { DownloadContext } from "../downloads.js";
-import type { ChannelFetchResult } from "../ytdlp.js";
-import type { JobItemInput } from "../downloadJobs.js";
+import type { PortalDeps as SplitPortalDeps } from "./deps.js";
 
-export type PortalDeps = {
-  db: DatabaseSync;
-  altcha: { challenge(): Promise<unknown>; verify(payload: unknown): Promise<boolean> };
-  guard: { check(ip: string): { ok: true } | { ok: false; reason: string } };
-  sessions: { issue(memberId: string): string; verify(token: string): string | null };
-  countryOf: (ip: string) => string | null;
-  verifyPassword(username: string, password: string): Promise<boolean>;
-  updateUsername(userId: string, username: string): Promise<void>;
-  setPassword(userId: string, password: string): Promise<void>;
-  issueInvite?: (ip: string) => Promise<string | null>;
-  publicUrl?: string;
-  download?: Pick<DownloadContext, "search" | "remainingBytes">;
-  enqueueDownload?: (memberId: string, items: JobItemInput[]) => string | Promise<string>;
-  channel?: {
-    fetch(url: string): Promise<ChannelFetchResult>;
-    searchArtists?(query: string): Promise<{ id: string; name: string; channelUrl: string }[]>;
-    searchAlbums?(query: string): Promise<{ id: string; name: string; browseUrl: string; trackCount?: number }[]>;
-    fetchAlbum?(url: string): Promise<ChannelFetchResult>;
-  };
-  issueSimplexLink?: (memberId: string) => Promise<string>;
-  uploadFile?: (memberId: string, filename: string, data: Uint8Array) => Promise<{ storedAs: string }>;
-  uploadStream?: (memberId: string, filename: string, stream: ReadableStream<Uint8Array>, declaredSize: number) => Promise<{ storedAs: string }>;
-  avatar?: {
-    set(memberId: string, mime: string, data: Uint8Array): Promise<void>;
-    get(memberId: string): Promise<{ mime: string; data: Uint8Array } | null>;
-  };
-  deleteAccount?: (member: Member) => Promise<void>;
-  library?: {
-    albums(memberId: string): Promise<{ id: string; name: string; artist: string; songCount?: number }[]>;
-    songs(memberId: string): Promise<{ id: string; title: string; artist: string; album: string }[]>;
-    deleteSong?: (memberId: string, songId: string) => Promise<boolean>;
-    song?: (memberId: string, songId: string) => Promise<{ id: string; title: string; artist: string; album: string; duration?: number; lyrics: string; hasLyrics: boolean } | null>;
-    stream?: (memberId: string, songId: string, range?: string) => Promise<Response | null>;
-  };
-  reportError?: (scope: string, err: unknown, context?: Record<string, unknown>) => void;
-  notifyMember?: (memberId: string, text: string) => Promise<void>;
-  youtubeStatus?: () => Promise<{ enabled: boolean; ok: boolean; cookieAgeSec: number | null }>;
-  issueStreamToken?: (memberId: string, songId: string) => string;
-  verifyStreamToken?: (token: string) => { memberId: string; songId: string } | null;
-  audit?: (actorMemberId: string | null, action: string, detail?: string | null) => void;
-  operatorName?: string;
-  operatorContact?: string;
-  youtubeDownloadEnabled?: boolean;
-};
+export type PortalDeps = SplitPortalDeps;
 
 export type PortalContext = {
   deps: PortalDeps;

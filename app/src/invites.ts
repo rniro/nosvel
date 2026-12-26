@@ -36,6 +36,18 @@ export function consumePortalInvite(db: DatabaseSync, id: string, now: Date = ne
   return Number(res.changes) > 0;
 }
 
+export function findUsablePortalInviteById(db: DatabaseSync, id: string, now: Date = new Date()): { id: string } | null {
+  if (!id) return null;
+  const row = db
+    .prepare("SELECT id FROM portal_invites WHERE id = ? AND used_at IS NULL AND expires_at > ?")
+    .get(id, now.toISOString()) as { id: string } | undefined;
+  return row ?? null;
+}
+
+export function restorePortalInvite(db: DatabaseSync, id: string): void {
+  db.prepare("UPDATE portal_invites SET used_at = NULL WHERE id = ?").run(id);
+}
+
 export const LOGIN_TOKEN_TTL_MS = 15 * 60 * 1000;
 
 export function issueLoginToken(

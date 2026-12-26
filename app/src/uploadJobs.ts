@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { TrackResult } from "./pipeline.js";
-import { createSerialQueue } from "./jobUtils.js";
+import { createSerialQueue } from "./queue.js";
 
 export type UploadJobStatus = "queued" | "running" | "done" | "failed";
 
