@@ -2,7 +2,7 @@ FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05
 WORKDIR /app
 RUN corepack enable
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv \
+  && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv libchromaprint-tools \
   && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
 RUN python3 -m venv /opt/py \

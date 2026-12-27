@@ -26,13 +26,34 @@ paths:
 plugins:
   - musicbrainz
   - fromfilename
+  - chroma
+  - fetchart
+  - embedart
 
 musicbrainz:
-  search_limit: 3
+  search_limit: 5
   ratelimit: 1
   data_source_mismatch_penalty: 0.5
   genres: no
   aliases_as_credits: no
+
+chroma:
+  auto: yes
+
+fetchart:
+  auto: yes
+  cautious: yes
+  minwidth: 360
+  maxwidth: 1200
+  enforce_ratio: yes
+  sources:
+    - coverart
+    - itunes
+    - albumart
+
+embedart:
+  auto: yes
+  ifempty: yes
 
 match:
   strong_rec_thresh: 0.04

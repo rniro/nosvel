@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../scripts/process.py", import.meta.url));
@@ -62,6 +63,19 @@ print(json.dumps({
       pair: ["KING", "Kanaria"],
       coverPair: ["点描の唄 (feat. 井上苑子)", "Mrs. GREEN APPLE"],
     });
+  });
+
+  it("configures beets metadata, acoustic fingerprint and artwork enrichment", () => {
+    const cfg = readFileSync(new URL("../config/beets.yaml", import.meta.url), "utf8");
+    for (const plugin of ["chroma", "fetchart", "embedart", "musicbrainz", "fromfilename"]) {
+      expect(cfg).toContain(`  - ${plugin}`);
+    }
+    expect(cfg).toContain("search_limit: 5");
+    expect(cfg).toContain("ifempty: yes");
+    expect(readFileSync(new URL("../Dockerfile", import.meta.url), "utf8")).toContain("libchromaprint-tools");
+    const req = readFileSync(new URL("../requirements.txt", import.meta.url), "utf8");
+    expect(req).toContain("pyacoustid==1.3.1");
+    expect(req).toContain("audioread==3.1.0");
   });
 
   it("builds safe lyrics queries with nested parenthetical fallback", () => {

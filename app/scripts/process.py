@@ -215,7 +215,7 @@ def run_beets(work: Path, config: str, raw: Path) -> Path | None:
             pass
     try:
         subprocess.run(["beet", "-c", str(cfg), "import", "-q", "-s", str(raw)],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=45)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=90)
     except (OSError, subprocess.TimeoutExpired):
         return None
     out_dir = work / "beets_out"

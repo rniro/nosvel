@@ -112,6 +112,7 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - B2正本モードでは processor の出力先を `PROCESSOR_OUTPUT_ROOT=/processed` にし、appがB2へ暗号化アップロードして `library_tracks` を作成する。失敗時は元のステージ済みファイルをB2へ退避保存する
 - B2正本モードは本番で稼働中（2026-12-26切替）。B2の6変数が未設定の場合のみ従来のNavidrome・ローカル正本で動作する
 - beetsは主アーティスト単位でアルバムをまとめる
+- beetsのメタデータ補完はMusicBrainz・AcoustID指紋(chroma)・fromfilename・fetchart/embedartを使用する
 - バージョン違いはアルバム名・グループに反映する
 - アートワークは beets→iTunes→YouTubeサムネイルの順でfallback
 - メタデータ補完にiTunes Search APIを使用
