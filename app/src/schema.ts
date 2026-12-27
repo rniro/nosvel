@@ -368,6 +368,36 @@ export function migrate(db: DatabaseSync): void {
       visit_count INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_subsonic_shares_member ON subsonic_shares(member_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS podcast_channels (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL REFERENCES members(id),
+      url TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'completed',
+      error_message TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(member_id, url)
+    );
+    CREATE TABLE IF NOT EXISTS podcast_episodes (
+      id TEXT PRIMARY KEY,
+      channel_id TEXT NOT NULL REFERENCES podcast_channels(id),
+      guid TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      enclosure_url TEXT NOT NULL,
+      published_at TEXT,
+      duration_sec REAL,
+      status TEXT NOT NULL DEFAULT 'new',
+      stream_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(channel_id, enclosure_url)
+    );
+    CREATE INDEX IF NOT EXISTS idx_podcast_channels_member ON podcast_channels(member_id);
+    CREATE INDEX IF NOT EXISTS idx_podcast_episodes_channel ON podcast_episodes(channel_id);
     INSERT OR IGNORE INTO added_tracks (id, member_id, job_id, url, title, artist, album, has_art, has_lyrics, added_at)
       SELECT i.id, j.member_id, i.job_id, i.url, COALESCE(i.title, ''), COALESCE(i.artist, ''), COALESCE(i.album, ''),
         i.has_art, i.has_lyrics, COALESCE(i.added_at, j.finished_at, j.created_at)

@@ -176,7 +176,7 @@ describe("cloud library and ingest", () => {
       expect(await s.library.songs(s.member.id)).toMatchObject([{ title: "raw", artist: "Unknown", album: "Unknown" }]);
 
       const direct = await s.ingest.ingestBytes(s.member.id, "direct.flac", new Uint8Array([1, 2, 3, 4]));
-      expect(direct).toEqual({ storedAs: "direct.flac" });
+      expect(direct).toMatchObject({ storedAs: "direct.flac" });
       expect(await s.library.songs(s.member.id)).toHaveLength(2);
       await expect(s.ingest.ingestBytes(s.member.id, "direct.exe", new Uint8Array([1]))).rejects.toThrow("invalid media");
       await expect(s.ingest.ingestFallback(s.member.id, "missing.mp3", join(s.root, "nope"))).rejects.toThrow("staged file");

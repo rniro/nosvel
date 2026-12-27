@@ -74,6 +74,12 @@ export type SubsonicPortalDeps = {
   subsonicAuth?: SubsonicAuthVerifier;
   navidromeNativeAuth?: NavidromeNativeAuth;
   coverArt?: CoverArtProvider;
+  isAdminMember?: (memberId: string) => boolean;
+  adminCreateUser?: (username: string, password: string) => Promise<{ id: string; username: string }>;
+  adminUpdateUser?: (memberId: string, input: { username?: string; password?: string }) => Promise<void>;
+  adminDeleteUser?: (memberId: string) => Promise<void>;
+  ingestPodcast?: (memberId: string, filename: string, data: Uint8Array) => Promise<{ trackId?: string }>;
+  deleteTrack?: (memberId: string, trackId: string) => Promise<boolean>;
 };
 
 export type OperationsPortalDeps = {

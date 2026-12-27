@@ -14,6 +14,7 @@ import { appendAudit } from "../audit.js";
 import { createInviteGuard } from "../guards.js";
 import { createSessionSigner } from "../session.js";
 import { lookupCountry } from "../geoip.js";
+import { createMember, findActiveById, findByUsername, updateUsername } from "../members.js";
 import { findUsablePortalInvite, findUsableSimplexLinkRequest, issuePortalInvite, issueSimplexLinkRequest } from "../invites.js";
 import { createMemberLibrary } from "../memberLibrary.js";
 import { issueStreamToken, verifyStreamToken } from "../streamToken.js";
@@ -60,12 +61,45 @@ export type PortalWiringDeps = {
   library?: PortalDeps["library"];
   subsonicAuth?: PortalDeps["subsonicAuth"];
   coverArt?: PortalDeps["coverArt"];
+  adminMemberIds?: string[];
+  ingestPodcast?: PortalDeps["ingestPodcast"];
+  deleteTrack?: PortalDeps["deleteTrack"];
   navidromeNativeAuth?: PortalDeps["navidromeNativeAuth"];
 };
 
 export function createPortalDeps(deps: PortalWiringDeps): PortalDeps {
   const { config, db, navidrome, alerts } = deps;
+  const adminIds = new Set(deps.adminMemberIds ?? []);
   return {
+    isAdminMember: (memberId) => adminIds.has(memberId),
+    adminCreateUser: async (username, password) => {
+      if (findByUsername(db, username)) throw new Error("username taken");
+      const user = await navidrome.createUser({ username, password });
+      try {
+        const member = createMember(db, { navidromeUserId: user.id, username });
+        return { id: member.id, username };
+      } catch (err) {
+        await navidrome.deleteUser(user.id).catch(() => {});
+        throw err;
+      }
+    },
+    adminUpdateUser: async (memberId, input) => {
+      const member = findActiveById(db, memberId);
+      if (!member) throw new Error("member not found");
+      if (input.username && input.username !== member.username) {
+        if (findByUsername(db, input.username)) throw new Error("username taken");
+        await navidrome.updateUsername(member.navidromeUserId, input.username);
+        updateUsername(db, memberId, input.username);
+      }
+      if (input.password) await navidrome.setPassword(member.navidromeUserId, input.password);
+    },
+    adminDeleteUser: async (memberId) => {
+      const member = findActiveById(db, memberId);
+      if (!member) throw new Error("member not found");
+      await deps.account.deleteAccount(member);
+    },
+    ...(deps.ingestPodcast ? { ingestPodcast: deps.ingestPodcast } : {}),
+    ...(deps.deleteTrack ? { deleteTrack: deps.deleteTrack } : {}),
     db,
     audit: (actor, action, detail) => appendAudit(db, actor, action, detail),
     operatorName: config.operatorName,

@@ -120,6 +120,8 @@ export function deleteMemberAccount(db: DatabaseSync, memberId: string, now: Dat
     db.prepare("DELETE FROM subsonic_play_queue WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM subsonic_radio_stations WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM subsonic_shares WHERE member_id = ?").run(memberId);
+    db.prepare("DELETE FROM podcast_episodes WHERE channel_id IN (SELECT id FROM podcast_channels WHERE member_id = ?)").run(memberId);
+    db.prepare("DELETE FROM podcast_channels WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM subsonic_ratings WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM subsonic_stars WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM library_tracks WHERE member_id = ?").run(memberId);

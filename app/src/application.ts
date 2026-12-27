@@ -181,6 +181,14 @@ const portalServer = await launchPortalServer({
     notifyMember: notifyMemberWithLogin,
     webPush,
     webRegistration,
+    adminMemberIds: (process.env.ADMIN_MEMBER_IDS ?? "").split(",").map((v) => v.trim()).filter(Boolean),
+    ...(cloud ? {
+      ingestPodcast: async (memberId: string, filename: string, data: Uint8Array) => {
+        const res = await cloud.ingest.ingestBytes(memberId, filename, data);
+        return { trackId: res.trackId };
+      },
+      deleteTrack: (memberId: string, trackId: string) => cloud.library.deleteSong(memberId, trackId),
+    } : {}),
     subsonicAuth: createNavidromeSubsonicAuth(config.navidromeUrl),
     navidromeNativeAuth: createNavidromeNativeAuth(config.navidromeUrl),
     ...(cloud ? { library: cloud.library, coverArt: cloud.coverArt } : {}),

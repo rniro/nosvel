@@ -116,6 +116,12 @@ export function createPortalApp(deps: PortalDeps): Hono {
     publicUrl: deps.publicUrl,
     ...(deps.library?.stream ? { library: { stream: deps.library.stream } } : {}),
     ...(deps.coverArt ? { coverArt: deps.coverArt } : {}),
+    isAdminMember: deps.isAdminMember,
+    adminCreateUser: deps.adminCreateUser,
+    adminUpdateUser: deps.adminUpdateUser,
+    adminDeleteUser: deps.adminDeleteUser,
+    ingestPodcast: deps.ingestPodcast,
+    deleteTrack: deps.deleteTrack,
   });
 
   registerPortalExtras(app, deps, { current: ctx.current, page });

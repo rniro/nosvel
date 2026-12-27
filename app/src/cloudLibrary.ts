@@ -143,7 +143,7 @@ export function createCloudMemberLibrary(deps: {
 export type CloudIngest = {
   ingestResult(memberId: string, result: TrackResult): Promise<TrackResult>;
   ingestFallback(memberId: string, filename: string, stagedDir: string): Promise<{ storedAs: string }>;
-  ingestBytes(memberId: string, filename: string, data: Uint8Array): Promise<{ storedAs: string }>;
+  ingestBytes(memberId: string, filename: string, data: Uint8Array): Promise<{ storedAs: string; trackId?: string }>;
 };
 
 export function createCloudIngest(deps: {
@@ -249,7 +249,7 @@ export function createCloudIngest(deps: {
         const file = join(tmp, safeName);
         writeFileSync(file, data);
         const stem = basename(safeName, ext).trim() || "Unknown";
-        await storeTrack(memberId, tmp, file, {
+        const stored = await storeTrack(memberId, tmp, file, {
           title: stem,
           artist: "Unknown",
           album: "Unknown",
@@ -257,7 +257,7 @@ export function createCloudIngest(deps: {
           hasLyrics: false,
           readLyrics: false,
         });
-        return { storedAs: safeName };
+        return { storedAs: safeName, trackId: stored.id };
       } finally {
         rmSync(tmp, { recursive: true, force: true });
       }

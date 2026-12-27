@@ -314,6 +314,15 @@ ssh edge 'sudo journalctl -u music-backup.service -u backup-b2-upload.service --
 
 月次復元訓練: `music-restore-drill.timer` が毎月15日05:00に最新のローカルバックアップを一時ディレクトリへ復元し、`PRAGMA integrity_check` を実行して削除する。手動実行は `sudo systemctl start music-restore-drill.service`。秘密鍵が失われると復号できないため、鍵の控えはサーバー外にも保持する。
 
+
+### Podcast・ユーザー管理・Jukebox
+
+- Podcast: NavicからRSS URLを登録。取得先は公開http/httpsのみ許可し、ローカル・プライベートIPは拒否する
+- PodcastエピソードのダウンロードはB2へ取り込み、通常の曲としてストリーム再生できる
+- ユーザー管理API（`getUsers`/`createUser`/`updateUser`/`deleteUser`）は `.env` の `ADMIN_MEMBER_IDS` に含まれる会員だけが利用できる
+- Jukeboxは会員ごとの仮想キュー・状態のみ保持する（サーバーに音声出力デバイスはない）
+- 管理操作の追加時も通常の会員分離を維持する
+
 ## 障害対応
 
 ### health失敗

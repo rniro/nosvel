@@ -7,6 +7,7 @@ import type { Context, Hono } from "hono";
 import type { DatabaseSync } from "node:sqlite";
 import { getLibraryTrack, listLibraryTracks, type LibraryTrack } from "../libraryCatalog.js";
 import { findByUsername, revokeMemberSessions } from "../members.js";
+import { fetchPodcastFeed, safeFetchBytes } from "../podcasts.js";
 import {
   addPlaylistItem,
   createPlaylist,
@@ -39,6 +40,12 @@ export type SubsonicDeps = {
   verifyCredentials: SubsonicAuthVerifier;
   setNavidromePassword?: (navidromeUserId: string, password: string) => Promise<void>;
   publicUrl?: string;
+  isAdminMember?: (memberId: string) => boolean;
+  adminCreateUser?: (username: string, password: string) => Promise<{ id: string; username: string }>;
+  adminUpdateUser?: (memberId: string, input: { username?: string; password?: string }) => Promise<void>;
+  adminDeleteUser?: (memberId: string) => Promise<void>;
+  ingestPodcast?: (memberId: string, filename: string, data: Uint8Array) => Promise<{ trackId?: string }>;
+  deleteTrack?: (memberId: string, trackId: string) => Promise<boolean>;
 };
 
 const API_VERSION = "1.16.1";
@@ -368,6 +375,93 @@ function shareJson(deps: SubsonicDeps, row: ShareRow, state: UserState, username
   return json;
 }
 
+type PodcastChannelRow = {
+  id: string; member_id: string; url: string; title: string; description: string;
+  image_url: string; status: string; error_message: string; created_at: string; updated_at: string;
+};
+type PodcastEpisodeRow = {
+  id: string; channel_id: string; guid: string; title: string; description: string;
+  enclosure_url: string; published_at: string | null; duration_sec: number | null;
+  status: string; stream_id: string | null; created_at: string; updated_at: string;
+};
+
+function podcastEpisodeJson(row: PodcastEpisodeRow): Record<string, unknown> {
+  return {
+    id: row.id,
+    streamId: row.stream_id ?? null,
+    channelId: row.channel_id,
+    title: row.title,
+    description: row.description,
+    coverArt: null,
+    status: row.status,
+    publishDate: row.published_at ?? null,
+    starred: null,
+    musicBrainzId: null,
+    sortName: null,
+    isExternal: false,
+  };
+}
+
+function podcastChannelJson(channel: PodcastChannelRow, episodes: PodcastEpisodeRow[], includeEpisodes: boolean): Record<string, unknown> {
+  return {
+    id: channel.id,
+    title: channel.title,
+    url: channel.url,
+    description: channel.description,
+    coverArt: null,
+    originalImageUrl: channel.image_url || null,
+    status: channel.status,
+    errorMessage: channel.error_message || null,
+    episode: includeEpisodes ? episodes.map(podcastEpisodeJson) : [],
+  };
+}
+
+function insertOrUpdatePodcastFeed(
+  db: DatabaseSync,
+  memberId: string,
+  url: string,
+  feed: { title: string; description: string; imageUrl: string; episodes: { guid: string; title: string; description: string; enclosureUrl: string; publishedAt: string | null; durationSec: number | null }[] },
+): string {
+  const now = new Date().toISOString();
+  const existing = db.prepare("SELECT id FROM podcast_channels WHERE member_id = ? AND url = ?").get(memberId, url) as { id: string } | undefined;
+  const channelId = existing?.id ?? randomUUID();
+  if (existing) {
+    db.prepare("UPDATE podcast_channels SET title = ?, description = ?, image_url = ?, status = 'completed', error_message = '', updated_at = ? WHERE id = ?")
+      .run(feed.title, feed.description, feed.imageUrl, now, channelId);
+  } else {
+    db.prepare("INSERT INTO podcast_channels (id, member_id, url, title, description, image_url, status, error_message, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'completed', '', ?, ?)")
+      .run(channelId, memberId, url, feed.title, feed.description, feed.imageUrl, now, now);
+  }
+  for (const ep of feed.episodes) {
+    const row = db.prepare("SELECT id FROM podcast_episodes WHERE channel_id = ? AND enclosure_url = ?").get(channelId, ep.enclosureUrl) as { id: string } | undefined;
+    if (row) {
+      db.prepare("UPDATE podcast_episodes SET guid = ?, title = ?, description = ?, published_at = ?, duration_sec = ?, updated_at = ? WHERE id = ?")
+        .run(ep.guid, ep.title, ep.description, ep.publishedAt, ep.durationSec, now, row.id);
+    } else {
+      db.prepare("INSERT INTO podcast_episodes (id, channel_id, guid, title, description, enclosure_url, published_at, duration_sec, status, stream_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', NULL, ?, ?)")
+        .run(randomUUID(), channelId, ep.guid, ep.title, ep.description, ep.enclosureUrl, ep.publishedAt, ep.durationSec, now, now);
+    }
+  }
+  const keep = new Set(feed.episodes.map((e) => e.enclosureUrl));
+  const old = db.prepare("SELECT id, enclosure_url, stream_id FROM podcast_episodes WHERE channel_id = ?").all(channelId) as { id: string; enclosure_url: string; stream_id: string | null }[];
+  for (const ep of old) {
+    if (!keep.has(ep.enclosure_url) && !ep.stream_id) {
+      db.prepare("DELETE FROM podcast_episodes WHERE id = ?").run(ep.id);
+    }
+  }
+  return channelId;
+}
+
+const jukeboxState = new Map<string, { playing: boolean; gain: number; position: number; index: number; queue: string[] }>();
+function getJukebox(memberId: string) {
+  let box = jukeboxState.get(memberId);
+  if (!box) {
+    box = { playing: false, gain: 0.8, position: 0, index: 0, queue: [] };
+    jukeboxState.set(memberId, box);
+  }
+  return box;
+}
+
 export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
   app.all("/music/rest/:endpoint", async (c: Context) => {
     const endpoint = (c.req.param("endpoint") ?? "").replace(/\.view$/i, "");
@@ -388,13 +482,6 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     if (endpoint === "ping") return subsonicOk();
     if (endpoint === "getOpenSubsonicExtensions") return subsonicOk({ openSubsonicExtensions: [] });
     if (endpoint === "getLicense") return subsonicOk({ license: { valid: true } });
-    if (endpoint === "getPodcasts") return subsonicOk({ podcasts: { channel: [] } });
-    if (endpoint === "getNewestPodcasts") return subsonicOk({ newestPodcasts: { episode: [] } });
-    if (endpoint === "refreshPodcasts") return subsonicOk();
-    if (endpoint === "getPodcastEpisode") return subsonicError(70, "Requested data was not found");
-    if (["createPodcastChannel", "deletePodcastChannel", "deletePodcastEpisode", "downloadPodcastEpisode", "getUsers", "createUser", "updateUser", "deleteUser", "jukeboxControl"].includes(endpoint)) {
-      return subsonicError(0, "This feature is not supported");
-    }
 
     if (endpoint === "stream" || endpoint === "download") {
       const id = q.id;
@@ -439,25 +526,74 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       return subsonicOk({ musicFolders: { musicFolder: [{ id: 1, name: "Nosvel" }] } });
     }
 
+    const isAdmin = Boolean(deps.isAdminMember?.(member.id));
+    const userJson = (m: { id: string; username: string }) => ({
+      username: m.username,
+      email: "",
+      scrobblingEnabled: true,
+      folder: [1],
+      streamRole: true,
+      playlistRole: true,
+      coverArtRole: true,
+      downloadRole: true,
+      adminRole: Boolean(deps.isAdminMember?.(m.id)),
+      settingsRole: Boolean(deps.isAdminMember?.(m.id)),
+      shareRole: true,
+      uploadRole: true,
+    });
     if (endpoint === "getUser") {
       const requested = q.username || member.username;
-      if (requested !== member.username) return subsonicError(70, "Requested data was not found");
-      return subsonicOk({
-        user: {
-          username: member.username,
-          email: "",
-          scrobblingEnabled: true,
-          folder: [1],
-          streamRole: true,
-          playlistRole: true,
-          coverArtRole: true,
-          downloadRole: true,
-          adminRole: false,
-          settingsRole: false,
-          shareRole: false,
-          uploadRole: false,
-        },
-      });
+      if (requested !== member.username && !isAdmin) return subsonicError(70, "Requested data was not found");
+      const target = requested === member.username ? member : findByUsername(deps.db, requested);
+      if (!target || target.status !== "active") return subsonicError(70, "Requested data was not found");
+      return subsonicOk({ user: userJson(target) });
+    }
+    if (endpoint === "getUsers") {
+      if (!isAdmin) return subsonicError(50, "User is not authorized for the given operation");
+      const rows = deps.db.prepare("SELECT id, username FROM members WHERE status = 'active' ORDER BY username").all() as { id: string; username: string }[];
+      return subsonicOk({ users: { user: rows.map(userJson) } });
+    }
+    if (endpoint === "createUser") {
+      if (!isAdmin) return subsonicError(50, "User is not authorized for the given operation");
+      const username = (q.username ?? "").trim();
+      const password = q.password ?? "";
+      if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(username) || password.length < 8) return subsonicError(10, "Invalid username or password");
+      if (!deps.adminCreateUser) return subsonicError(0, "User management is unavailable");
+      try {
+        await deps.adminCreateUser(username, password);
+        return subsonicOk();
+      } catch (err) {
+        return subsonicError(0, err instanceof Error ? err.message : "User creation failed");
+      }
+    }
+    if (endpoint === "updateUser") {
+      if (!isAdmin) return subsonicError(50, "User is not authorized for the given operation");
+      const username = (q.username ?? "").trim();
+      const target = username ? findByUsername(deps.db, username) : null;
+      if (!target || target.status !== "active") return subsonicError(70, "Requested data was not found");
+      if (!deps.adminUpdateUser) return subsonicError(0, "User management is unavailable");
+      const password = q.password || undefined;
+      if (password !== undefined && password.length < 8) return subsonicError(10, "Invalid password");
+      try {
+        await deps.adminUpdateUser(target.id, password ? { password } : {});
+        return subsonicOk();
+      } catch (err) {
+        return subsonicError(0, err instanceof Error ? err.message : "User update failed");
+      }
+    }
+    if (endpoint === "deleteUser") {
+      if (!isAdmin) return subsonicError(50, "User is not authorized for the given operation");
+      const username = (q.username ?? "").trim();
+      const target = username ? findByUsername(deps.db, username) : null;
+      if (!target || target.status !== "active") return subsonicError(70, "Requested data was not found");
+      if (target.id === member.id) return subsonicError(0, "Cannot delete the current user");
+      if (!deps.adminDeleteUser) return subsonicError(0, "User management is unavailable");
+      try {
+        await deps.adminDeleteUser(target.id);
+        return subsonicOk();
+      } catch (err) {
+        return subsonicError(0, err instanceof Error ? err.message : "User deletion failed");
+      }
     }
 
     if (endpoint === "getChatMessages") return subsonicOk({ chatMessages: [] });
@@ -500,6 +636,138 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
 
     const tracks = listLibraryTracks(deps.db, member.id);
     const state = loadState(deps.db, member.id);
+
+    if (endpoint === "jukeboxControl") {
+      const box = getJukebox(member.id);
+      const action = (q.action ?? "status").toLowerCase();
+      const idx = Number(q.index ?? 0);
+      if (action === "start") box.playing = true;
+      else if (action === "stop") box.playing = false;
+      else if (action === "shuffle") box.queue = [...box.queue].sort(() => Math.random() - 0.5);
+      else if (action === "clear") { box.queue = []; box.index = 0; box.position = 0; }
+      else if (action === "setgain") box.gain = Math.max(0, Math.min(1, Number(q.gain ?? box.gain)));
+      else if (action === "add" && q.id && getLibraryTrack(deps.db, member.id, q.id)) box.queue.push(q.id);
+      else if (action === "set" && q.id && getLibraryTrack(deps.db, member.id, q.id)) {
+        box.queue = [q.id];
+        box.index = 0;
+        box.position = 0;
+      } else if (action === "remove" && Number.isInteger(idx) && idx >= 0 && idx < box.queue.length) {
+        box.queue.splice(idx, 1);
+        if (box.index >= box.queue.length) box.index = Math.max(0, box.queue.length - 1);
+      } else if (action === "skip") {
+        const offset = Number(q.offset ?? 1) || 1;
+        box.index = Math.max(0, Math.min(box.queue.length - 1, idx + offset));
+        box.position = 0;
+      }
+      const entries = box.queue.map((id) => getLibraryTrack(deps.db, member.id, id)).filter((t): t is LibraryTrack => Boolean(t)).map((t) => songJson(t, state));
+      return subsonicOk({
+        jukeboxStatus: { currentIndex: box.index, playing: box.playing, gain: box.gain, positionSeconds: Math.floor(box.position / 1000) },
+        jukeboxPlaylist: { currentIndex: box.index, playing: box.playing, gain: box.gain, positionSeconds: Math.floor(box.position / 1000), entry: entries },
+      });
+    }
+    if (endpoint === "getPodcasts") {
+      const includeEpisodes = q.includeEpisodes !== "false";
+      const channels = deps.db.prepare("SELECT id, member_id, url, title, description, image_url, status, error_message, created_at, updated_at FROM podcast_channels WHERE member_id = ? ORDER BY created_at DESC").all(member.id) as PodcastChannelRow[];
+      const out = channels.map((ch) => {
+        const eps = includeEpisodes
+          ? deps.db.prepare("SELECT id, channel_id, guid, title, description, enclosure_url, published_at, duration_sec, status, stream_id, created_at, updated_at FROM podcast_episodes WHERE channel_id = ? ORDER BY published_at DESC").all(ch.id) as PodcastEpisodeRow[]
+          : [];
+        return podcastChannelJson(ch, eps, includeEpisodes);
+      });
+      return subsonicOk({ podcasts: { channel: out } });
+    }
+    if (endpoint === "getNewestPodcasts") {
+      const count = queryNumber(q.count, 20, 200);
+      const rows = deps.db.prepare(
+        `SELECT e.id, e.channel_id, e.guid, e.title, e.description, e.enclosure_url, e.published_at, e.duration_sec, e.status, e.stream_id, e.created_at, e.updated_at
+           FROM podcast_episodes e JOIN podcast_channels c ON c.id = e.channel_id
+          WHERE c.member_id = ? ORDER BY COALESCE(e.published_at, e.created_at) DESC LIMIT ?`,
+      ).all(member.id, count) as PodcastEpisodeRow[];
+      return subsonicOk({ newestPodcasts: { episode: rows.map(podcastEpisodeJson) } });
+    }
+    if (endpoint === "getPodcastEpisode") {
+      const id = q.id;
+      if (!id) return subsonicError(10, "Required parameter is missing");
+      const row = deps.db.prepare(
+        `SELECT e.id, e.channel_id, e.guid, e.title, e.description, e.enclosure_url, e.published_at, e.duration_sec, e.status, e.stream_id, e.created_at, e.updated_at
+           FROM podcast_episodes e JOIN podcast_channels c ON c.id = e.channel_id
+          WHERE e.id = ? AND c.member_id = ?`,
+      ).get(id, member.id) as PodcastEpisodeRow | undefined;
+      if (!row) return subsonicError(70, "Requested data was not found");
+      return subsonicOk({ podcastEpisode: podcastEpisodeJson(row) });
+    }
+    if (endpoint === "createPodcastChannel") {
+      const url = (q.url ?? "").trim();
+      if (!url) return subsonicError(10, "Required parameter is missing");
+      try {
+        const { feed } = await fetchPodcastFeed(url);
+        insertOrUpdatePodcastFeed(deps.db, member.id, url, feed);
+        return subsonicOk();
+      } catch (err) {
+        return subsonicError(0, err instanceof Error ? err.message : "Podcast feed failed");
+      }
+    }
+    if (endpoint === "refreshPodcasts") {
+      const rows = deps.db.prepare("SELECT id, url FROM podcast_channels WHERE member_id = ?").all(member.id) as { id: string; url: string }[];
+      for (const row of rows) {
+        try {
+          const { feed } = await fetchPodcastFeed(row.url);
+          insertOrUpdatePodcastFeed(deps.db, member.id, row.url, feed);
+        } catch (err) {
+          deps.db.prepare("UPDATE podcast_channels SET status = 'error', error_message = ?, updated_at = ? WHERE id = ?")
+            .run(err instanceof Error ? err.message.slice(0, 200) : "Podcast refresh failed", new Date().toISOString(), row.id);
+        }
+      }
+      return subsonicOk();
+    }
+    if (endpoint === "deletePodcastChannel") {
+      const id = q.id;
+      if (!id) return subsonicError(10, "Required parameter is missing");
+      const channel = deps.db.prepare("SELECT id FROM podcast_channels WHERE id = ? AND member_id = ?").get(id, member.id) as { id: string } | undefined;
+      if (!channel) return subsonicError(70, "Requested data was not found");
+      const eps = deps.db.prepare("SELECT stream_id FROM podcast_episodes WHERE channel_id = ?").all(id) as { stream_id: string | null }[];
+      for (const ep of eps) {
+        if (ep.stream_id && deps.deleteTrack) await deps.deleteTrack(member.id, ep.stream_id).catch(() => {});
+      }
+      deps.db.prepare("DELETE FROM podcast_episodes WHERE channel_id = ?").run(id);
+      deps.db.prepare("DELETE FROM podcast_channels WHERE id = ? AND member_id = ?").run(id, member.id);
+      return subsonicOk();
+    }
+    if (endpoint === "deletePodcastEpisode") {
+      const id = q.id;
+      if (!id) return subsonicError(10, "Required parameter is missing");
+      const row = deps.db.prepare(
+        "SELECT e.id, e.stream_id FROM podcast_episodes e JOIN podcast_channels c ON c.id = e.channel_id WHERE e.id = ? AND c.member_id = ?",
+      ).get(id, member.id) as { id: string; stream_id: string | null } | undefined;
+      if (!row) return subsonicError(70, "Requested data was not found");
+      if (row.stream_id && deps.deleteTrack) await deps.deleteTrack(member.id, row.stream_id).catch(() => {});
+      deps.db.prepare("UPDATE podcast_episodes SET stream_id = NULL, status = 'new', updated_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+      return subsonicOk();
+    }
+    if (endpoint === "downloadPodcastEpisode") {
+      const id = q.id;
+      if (!id) return subsonicError(10, "Required parameter is missing");
+      const row = deps.db.prepare(
+        "SELECT e.id, e.title, e.enclosure_url, e.stream_id, e.status FROM podcast_episodes e JOIN podcast_channels c ON c.id = e.channel_id WHERE e.id = ? AND c.member_id = ?",
+      ).get(id, member.id) as { id: string; title: string; enclosure_url: string; stream_id: string | null; status: string } | undefined;
+      if (!row) return subsonicError(70, "Requested data was not found");
+      if (!deps.ingestPodcast) return subsonicError(0, "Podcast download is unavailable");
+      try {
+        const fetched = await safeFetchBytes(row.enclosure_url, { maxBytes: 100 * 1024 * 1024, accept: "audio/*,application/octet-stream,*/*" });
+        const pathExt = (() => { try { return new URL(row.enclosure_url).pathname.match(/\.(mp3|m4a|aac|ogg|opus|wav|flac)$/i)?.[1]?.toLowerCase() ?? ""; } catch { return ""; } })();
+        const ct = fetched.contentType.toLowerCase();
+        const ext = pathExt || (ct.includes("mpeg") ? "mp3" : ct.includes("mp4") || ct.includes("m4a") ? "m4a" : ct.includes("ogg") ? "ogg" : ct.includes("wav") ? "wav" : ct.includes("flac") ? "flac" : "mp3");
+        const stem = row.title.replace(/[ -\/:*?"<>|]/g, "_").slice(0, 100) || "Episode";
+        const stored = await deps.ingestPodcast(member.id, `${stem}.${ext}`, fetched.bytes);
+        if (!stored.trackId) throw new Error("Failed to store podcast audio");
+        deps.db.prepare("UPDATE podcast_episodes SET stream_id = ?, status = 'completed', updated_at = ? WHERE id = ?")
+          .run(stored.trackId, new Date().toISOString(), id);
+        return subsonicOk();
+      } catch (err) {
+        deps.db.prepare("UPDATE podcast_episodes SET status = 'error', updated_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+        return subsonicError(0, err instanceof Error ? err.message : "Podcast download failed");
+      }
+    }
 
     if (endpoint === "getShares") {
       const rows = deps.db.prepare(

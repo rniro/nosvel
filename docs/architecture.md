@@ -63,6 +63,7 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - `app/src/portal/push.ts`: Web Push公開鍵、購読登録、通知必須ゲート、通知一覧
 - `app/src/portal/register.ts`: Web参加登録フォーム
 - `app/src/portal/subsonic.ts`: Subsonic互換API（Navic等のクライアント向け）。認証はNavidromeのSubsonic pingへ委譲し、曲データとストリームはB2正本・キャッシュから返す
+- `app/src/podcasts.ts`: Podcast RSS取得・解析、SSRF対策付きHTTP取得
 - `app/src/webPush.ts`: VAPID設定、購読管理、Web Push送信、失効購読削除
 - `app/src/webRegistration.ts`: Web参加登録（Navidrome作成、容量割当、通知購読必須）
 - `app/src/pipeline.ts`: 音源処理と processor連携
@@ -158,6 +159,14 @@ edge がアプリ実行・公開側の nginx リバースプロキシ・TLS終�
 - Debian FFmpegは`--enable-gpl`を含むビルドのためGPL-2.0-or-laterとして扱う。対応ソースの入手先と主な依存ライセンスは`/share/credits`と`THIRD_PARTY_NOTICES.md`に記載する
 - Navidrome (GPL-3.0)、SimpleX (AGPL-3.0)、yt-dlp (Unlicense)、beets (MIT)、web-push (MPL-2.0)などは別プロセスまたは別コンポーネントとして利用する
 - 第三者ソフトウェアのライセンス条件は変更せず、再配布時はそれぞれの条件に従う
+
+## Podcast・ユーザー管理・Jukebox
+
+- PodcastはRSSフィードの登録・更新・削除、エピソード一覧、ダウンロードを提供する
+- ダウンロードした音源は通常のB2正本へ取り込み、`stream` で再生する
+- Podcast取得はhttp/httpsのみ、ローカル・プライベートIP拒否、リダイレクト3回・サイズ上限付き
+- `getUsers`/`createUser`/`updateUser`/`deleteUser` は `ADMIN_MEMBER_IDS` に含まれる会員だけが利用できる
+- Jukeboxはサーバー音声出力を持たないため、会員ごとの仮想キュー・再生状態のみ管理する
 
 ## 既知の制約
 
