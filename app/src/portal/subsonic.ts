@@ -953,7 +953,11 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
         track = group?.tracks.find((t) => t.hasArt) ?? group?.tracks[0];
       } else if (id.startsWith("ar-")) {
         const candidate = id.slice(3);
-        const matches = tracks.filter((t) => artistId(t.artist) === candidate || artistId(t.albumArtist) === candidate);
+        const matches = tracks.filter((t) => {
+          const a = artistId(t.artist);
+          const b = artistId(t.albumArtist);
+          return candidate === a || candidate.startsWith(a + "_") || candidate === b || candidate.startsWith(b + "_");
+        });
         track = matches.find((t) => t.hasArt) ?? matches[0];
       } else if (id.startsWith("alb_")) {
         const group = groupAlbums(tracks).find((g) => g.id === id);

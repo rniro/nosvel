@@ -79,6 +79,7 @@ function nativeAlbumJson(group: { id: string; tracks: LibraryTrack[] }, state: U
     duration: Math.round(group.tracks.reduce((sum, t) => sum + (t.durationSec ?? 0), 0)),
     size: group.tracks.reduce((sum, t) => sum + t.sizeBytes, 0),
     date: first.date || undefined,
+    imageHash: "v1",
     genre: genre || undefined,
     genres: genre ? [{ name: genre }] : [],
     createdAt: created,
@@ -118,6 +119,7 @@ function nativeSongJson(track: LibraryTrack, state: UserState): Record<string, u
     size: track.sizeBytes,
     suffix: ext,
     duration: track.durationSec ?? 0,
+    imageHash: "v1",
     genre: track.genre || undefined,
     genres: track.genre ? [{ name: track.genre }] : [],
     createdAt: track.addedAt,
@@ -225,7 +227,7 @@ export function registerNavidromeNative(app: Hono, deps: NavidromeNativeDeps): v
       const cover = state.stars.get(artistId(name));
       const item: Record<string, unknown> = {
         id: artistId(name), name, albumCount: albums.size, songCount: own.length,
-        imageHash: null, createdAt: own.map((t) => t.addedAt).sort()[0],
+        imageHash: "v1", createdAt: own.map((t) => t.addedAt).sort()[0],
       };
       // coverArtId computed by Navidrome mapper from id when imageHash/updatedAt are absent
       if (cover) { item.starred = true; item.starredAt = cover; }
