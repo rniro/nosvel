@@ -27,8 +27,9 @@ COOKIES = os.environ.get("NOSVEL_COOKIES_FILE", "/etc/nosvel-downloader/cookies.
 WORK_ROOT = os.environ.get("NOSVEL_DOWNLOAD_WORK_ROOT", "/var/lib/nosvel-downloader/tmp")
 TIMEOUT = int(os.environ.get("NOSVEL_DOWNLOAD_TIMEOUT", "240"))
 MAX_BODY = 16384
-MAX_BYTES = int(os.environ.get("NOSVEL_DOWNLOAD_MAX_BYTES", str(1024 ** 3)))
-MIN_FREE_BYTES = int(os.environ.get("NOSVEL_DOWNLOAD_MIN_FREE_BYTES", str(512 * 1024 ** 2)))
+MAX_BYTES = int(os.environ.get("NOSVEL_DOWNLOAD_MAX_BYTES", str(256 * 1024 ** 2)))
+MIN_FREE_BYTES = int(os.environ.get("NOSVEL_DOWNLOAD_MIN_FREE_BYTES", str(256 * 1024 ** 2)))
+PROXY = os.environ.get("NOSVEL_DOWNLOAD_PROXY", "").strip()
 ALLOWED_HOSTS = {
     "youtube.com",
     "www.youtube.com",
@@ -90,6 +91,7 @@ def run_download(url):
             YTDLP,
             "--no-playlist",
             "--cookies", cookie_tmp,
+            *(["--proxy", PROXY] if PROXY else []),
             "--max-filesize", str(MAX_BYTES),
             "--js-runtimes", "node",
             "-f", "bestaudio[ext=m4a]/bestaudio",

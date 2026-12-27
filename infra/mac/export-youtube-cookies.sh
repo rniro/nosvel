@@ -5,8 +5,9 @@ set -euo pipefail
 OUT="${HOME}/.config/nosvel/youtube-cookies.txt"
 UPLOAD=0
 [ "${1:-}" = "--upload" ] && UPLOAD=1
-RAW="$(mktemp)"
-trap 'rm -f "$RAW"' EXIT
+RAW_DIR="$(mktemp -d)"
+RAW="$RAW_DIR/cookies.txt"
+trap 'rm -rf "$RAW_DIR"' EXIT
 mkdir -p "$(dirname "$OUT")"
 yt-dlp --cookies-from-browser safari --cookies "$RAW" \
   --skip-download --simulate --no-warnings --js-runtimes node \

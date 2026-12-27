@@ -39,6 +39,15 @@ describe("remote download", () => {
     rmSync(work, { recursive: true, force: true });
   });
 
+  it("hides HTML error pages behind a readable worker error", async () => {
+    const work = mkdtempSync(join(tmpdir(), "nosvel-remote-dst-"));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html><h1>429 Too Many Requests</h1></html>", { status: 429 })));
+    await expect(
+      downloadFromRemote({ baseUrl: "http://x", token: "t" }, "https://youtu.be/RcQFodGTSXk", work),
+    ).rejects.toThrow(/HTTP 429/);
+    rmSync(work, { recursive: true, force: true });
+  });
+
   it("rejects archives with unsafe paths", async () => {
     const work = mkdtempSync(join(tmpdir(), "nosvel-remote-dst-"));
     const src = mkdtempSync(join(tmpdir(), "nosvel-remote-src-"));

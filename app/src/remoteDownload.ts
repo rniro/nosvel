@@ -43,7 +43,12 @@ export async function downloadFromRemote(
       const parsed = JSON.parse(text) as { error?: unknown };
       if (typeof parsed.error === "string") detail = parsed.error;
     } catch {
-      // plain text response
+      // non-JSON response (for example an nginx HTML error page)
+    }
+    if (!detail.trim() || /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(detail)) {
+      detail = res.status === 429
+        ? "ダウンロード要求が集中しています。少し待ってから再追加してください (HTTP 429)"
+        : `ダウンロードサーバーから不正な応答がありました (HTTP ${res.status})`;
     }
     throw new Error(`remote yt-dlp failed: ${detail.slice(0, 300)}`);
   }

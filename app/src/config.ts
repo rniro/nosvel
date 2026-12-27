@@ -86,7 +86,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     operatorName: env.OPERATOR_NAME?.trim() || "Nosvel運営",
     operatorContact: env.OPERATOR_CONTACT?.trim() || "",
     enableYoutubeDownload: env.ENABLE_YOUTUBE_DOWNLOAD !== "0",
-    downloadMaxBytes: Math.max(1_000_000, Number(env.DOWNLOAD_MAX_BYTES ?? 1024 ** 3) || 1024 ** 3),
+    downloadMaxBytes: Math.max(1_000_000, Number(env.DOWNLOAD_MAX_BYTES ?? 256 * 1024 ** 2) || 256 * 1024 ** 2),
     mediaProcessorUrl: env.MEDIA_PROCESSOR_URL?.trim().replace(/\/+$/, "") || null,
     b2S3Endpoint: b2[0].replace(/\/+$/, "") || null,
     b2S3Region: b2[1] || null,
