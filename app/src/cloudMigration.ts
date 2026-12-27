@@ -204,7 +204,7 @@ export async function migrateLegacyLibrary(
             album,
             albumArtist,
             date: meta?.date ?? "",
-            genre: meta?.genre ?? "",
+            genre: meta?.genre?.trim() || "Other",
             trackNo: typeof meta?.trackNo === "number" && Number.isFinite(meta.trackNo) ? meta.trackNo : null,
             discNo: typeof meta?.discNo === "number" && Number.isFinite(meta.discNo) ? meta.discNo : null,
             bitRate: typeof meta?.bitRate === "number" && Number.isFinite(meta.bitRate) ? meta.bitRate : null,
