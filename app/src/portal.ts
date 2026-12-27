@@ -16,6 +16,7 @@ import { registerPush } from "./portal/push.js";
 import { registerWebRegistration } from "./portal/register.js";
 import { registerSubsonic } from "./portal/subsonic.js";
 import { registerNavidromeNative } from "./portal/navidromeNative.js";
+import { registerShares } from "./portal/shares.js";
 
 export type { PortalDeps } from "./portal/context.js";
 
@@ -87,7 +88,8 @@ export function createPortalApp(deps: PortalDeps): Hono {
       || path === "/share/login"
       || path === "/share/sw.js"
       || path.startsWith("/share/auth/")
-      || path.startsWith("/share/assets/");
+      || path.startsWith("/share/assets/")
+      || path.startsWith("/share/s/");
     if (allowed) return next();
     if (c.req.method === "GET" || c.req.method === "HEAD") return c.redirect("/share/push-required", 303);
     return c.text("通知の有効化が必要です", 403);
@@ -102,6 +104,7 @@ export function createPortalApp(deps: PortalDeps): Hono {
   registerPlaylists(app, ctx);
   registerLibrary(app, ctx);
   registerAdd(app, ctx);
+  registerShares(app, ctx);
   registerNavidromeNative(app, {
     db: deps.db,
     authenticate: deps.navidromeNativeAuth ?? (async () => null),
@@ -110,6 +113,7 @@ export function createPortalApp(deps: PortalDeps): Hono {
     db: deps.db,
     verifyCredentials: deps.subsonicAuth ?? (async () => false),
     setNavidromePassword: deps.setPassword,
+    publicUrl: deps.publicUrl,
     ...(deps.library?.stream ? { library: { stream: deps.library.stream } } : {}),
     ...(deps.coverArt ? { coverArt: deps.coverArt } : {}),
   });

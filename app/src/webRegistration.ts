@@ -24,6 +24,7 @@ export function createWebRegistration(deps: {
   provisioner: { provision(input: ProvisionInput): Promise<Provisioned> };
   webPush: Pick<WebPushService, "validateSubscription" | "saveSubscription">;
   libraryRoot: string;
+  cloudStorage?: boolean;
   reportError?: (scope: string, err: unknown) => void;
 }) {
   return async (input: WebRegisterInput): Promise<WebRegisterResult> => {
@@ -49,19 +50,26 @@ export function createWebRegistration(deps: {
       return { ok: false, status: 400, message: "参加リンクが無効か期限切れです" };
     }
     const memberId = randomUUID();
+    let createdUserId: string | null = null;
     try {
       const user = await deps.navidrome.createUser({ username: input.username, password: input.password });
-      await deps.provisioner.provision({ memberId, quotaBytes: 5 * 1024 ** 3 });
-      const library = await deps.navidrome.createLibrary({
-        name: input.username,
-        path: `${deps.libraryRoot}/${memberId}/music`,
-      });
-      await deps.navidrome.assignLibrary(user.id, library.id);
+      createdUserId = user.id;
+      if (!deps.cloudStorage) {
+        await deps.provisioner.provision({ memberId, quotaBytes: 5 * 1024 ** 3 });
+        const library = await deps.navidrome.createLibrary({
+          name: input.username,
+          path: `${deps.libraryRoot}/${memberId}/music`,
+        });
+        await deps.navidrome.assignLibrary(user.id, library.id);
+      }
       const member = createMember(deps.db, { id: memberId, navidromeUserId: user.id, username: input.username });
       deps.webPush.saveSubscription(member.id, subscription);
       const recoveryCode = issueRecoveryCode(deps.db, member.id);
       return { ok: true, memberId: member.id, recoveryCode };
     } catch (err) {
+      if (createdUserId) {
+        await (deps.navidrome as { deleteUser?: (id: string) => Promise<void> }).deleteUser?.(createdUserId).catch(() => {});
+      }
       restorePortalInvite(deps.db, input.inviteId);
       deps.reportError?.("Web登録", err);
       return { ok: false, status: 502, message: "登録に失敗しました" };

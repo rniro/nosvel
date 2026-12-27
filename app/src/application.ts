@@ -97,6 +97,7 @@ const memberRegistration = createMemberRegistration({
   provisioner,
   libraryRoot: config.memberMusicRoot,
   publicUrl: config.publicUrl,
+  cloudStorage: Boolean(cloud),
   reportError: (scope, err) => alerts.report(scope, err),
 });
 const webRegistration = createWebRegistration({
@@ -105,6 +106,7 @@ const webRegistration = createWebRegistration({
   provisioner,
   webPush,
   libraryRoot: config.memberMusicRoot,
+  cloudStorage: Boolean(cloud),
   reportError: (scope, err) => alerts.report(scope, err),
 });
 const memberRootOf = (memberId: string) => memberMediaRoot(config.memberMusicRoot, memberId);

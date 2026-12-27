@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { Readable } from "node:stream";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Context, Hono } from "hono";
@@ -36,6 +38,7 @@ export type SubsonicDeps = {
   coverArt?: CoverArtProvider;
   verifyCredentials: SubsonicAuthVerifier;
   setNavidromePassword?: (navidromeUserId: string, password: string) => Promise<void>;
+  publicUrl?: string;
 };
 
 const API_VERSION = "1.16.1";
@@ -329,6 +332,42 @@ function fallbackCoverResponse(): Response {
   });
 }
 
+type ShareRow = {
+  id: string;
+  member_id: string;
+  description: string;
+  item_ids: string;
+  expires_at: string | null;
+  created_at: string;
+  updated_at: string;
+  last_visited_at: string | null;
+  visit_count: number;
+};
+
+function shareJson(deps: SubsonicDeps, row: ShareRow, state: UserState, username: string): Record<string, unknown> {
+  let ids: string[] = [];
+  try {
+    const parsed = JSON.parse(row.item_ids);
+    if (Array.isArray(parsed)) ids = parsed.filter((v): v is string => typeof v === "string");
+  } catch {}
+  const entries = ids
+    .map((id) => getLibraryTrack(deps.db, row.member_id, id))
+    .filter((t): t is LibraryTrack => Boolean(t))
+    .map((t) => songJson(t, state));
+  const json: Record<string, unknown> = {
+    id: row.id,
+    url: `${(deps.publicUrl ?? "").replace(/\/+$/, "")}/share/s/${row.id}`,
+    description: row.description,
+    username,
+    created: row.created_at,
+    visitCount: Number(row.visit_count),
+    entry: entries,
+  };
+  if (row.expires_at) json.expires = row.expires_at;
+  if (row.last_visited_at) json.lastVisited = row.last_visited_at;
+  return json;
+}
+
 export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
   app.all("/music/rest/:endpoint", async (c: Context) => {
     const endpoint = (c.req.param("endpoint") ?? "").replace(/\.view$/i, "");
@@ -349,11 +388,48 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     if (endpoint === "ping") return subsonicOk();
     if (endpoint === "getOpenSubsonicExtensions") return subsonicOk({ openSubsonicExtensions: [] });
     if (endpoint === "getLicense") return subsonicOk({ license: { valid: true } });
+    if (endpoint === "getPodcasts") return subsonicOk({ podcasts: { channel: [] } });
+    if (endpoint === "getNewestPodcasts") return subsonicOk({ newestPodcasts: { episode: [] } });
+    if (endpoint === "refreshPodcasts") return subsonicOk();
+    if (endpoint === "getPodcastEpisode") return subsonicError(70, "Requested data was not found");
+    if (["createPodcastChannel", "deletePodcastChannel", "deletePodcastEpisode", "downloadPodcastEpisode", "getUsers", "createUser", "updateUser", "deleteUser", "jukeboxControl"].includes(endpoint)) {
+      return subsonicError(0, "This feature is not supported");
+    }
 
     if (endpoint === "stream" || endpoint === "download") {
       const id = q.id;
       if (!id) return subsonicError(10, "Required parameter is missing");
       if (!deps.library) return subsonicError(70, "Requested data was not found");
+      const track = getLibraryTrack(deps.db, member.id, id);
+      if (!track) return subsonicError(70, "Requested data was not found");
+      const fmt = (q.format ?? "").toLowerCase();
+      const bitrateRaw = Number(q.maxBitRate ?? 0);
+      const wantsTranscode = endpoint === "stream"
+        && ((fmt !== "" && fmt !== "raw") || (Number.isFinite(bitrateRaw) && bitrateRaw > 0));
+      if (wantsTranscode) {
+        const baseRes = await deps.library.stream(member.id, id);
+        if (!baseRes || !baseRes.body) return subsonicError(70, "Requested data was not found");
+        const kind = fmt === "ogg" || fmt === "opus" || fmt === "aac" ? fmt : "mp3";
+        const target = kind === "aac" ? "adts" : kind;
+        const codec = kind === "mp3" ? "libmp3lame" : kind === "ogg" ? "libvorbis" : kind === "opus" ? "libopus" : "aac";
+        const bitrate = Number.isFinite(bitrateRaw) && bitrateRaw > 0 ? Math.max(8, Math.min(320, Math.round(bitrateRaw))) : 128;
+        const mime = kind === "mp3" ? "audio/mpeg" : kind === "aac" ? "audio/aac" : "audio/ogg";
+        try {
+          const child = spawn("ffmpeg", [
+            "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-vn",
+            "-b:a", `${bitrate}k`, "-c:a", codec, "-f", target, "pipe:1",
+          ], { stdio: ["pipe", "pipe", "ignore"] });
+          child.stdin.on("error", () => {});
+          child.on("error", () => {});
+          const src = Readable.fromWeb(baseRes.body as unknown as import("node:stream/web").ReadableStream<Uint8Array>);
+          src.on("error", () => { try { child.kill("SIGKILL"); } catch {} });
+          src.pipe(child.stdin);
+          const out = Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>;
+          return new Response(out, { status: 200, headers: { "content-type": mime, "cache-control": "no-store" } });
+        } catch {
+          return subsonicError(0, "Transcoding failed");
+        }
+      }
       const res = await deps.library.stream(member.id, id, c.req.header("range"));
       if (!res) return subsonicError(70, "Requested data was not found");
       return res;
@@ -385,7 +461,6 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     }
 
     if (endpoint === "getChatMessages") return subsonicOk({ chatMessages: [] });
-    if (endpoint === "getShares") return subsonicOk({ shares: [] });
     if (endpoint === "getInternetRadioStations") {
       const rows = deps.db.prepare("SELECT id, name, stream_url, homepage_url FROM subsonic_radio_stations WHERE member_id = ? ORDER BY created_at ASC").all(member.id) as { id: string; name: string; stream_url: string; homepage_url: string }[];
       return subsonicOk({
@@ -425,6 +500,58 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
 
     const tracks = listLibraryTracks(deps.db, member.id);
     const state = loadState(deps.db, member.id);
+
+    if (endpoint === "getShares") {
+      const rows = deps.db.prepare(
+        "SELECT id, member_id, description, item_ids, expires_at, created_at, updated_at, last_visited_at, visit_count FROM subsonic_shares WHERE member_id = ? ORDER BY created_at DESC",
+      ).all(member.id) as ShareRow[];
+      return subsonicOk({ shares: { share: rows.map((row) => shareJson(deps, row, state, member.username)) } });
+    }
+    if (endpoint === "createShare") {
+      const ids = raw.getAll("id");
+      if (!ids.length) return subsonicError(10, "Required parameter is missing");
+      const validIds = ids.filter((id) => getLibraryTrack(deps.db, member.id, id));
+      if (!validIds.length) return subsonicError(70, "Requested data was not found");
+      const expiresRaw = raw.get("expires");
+      let expiresAt: string | null = null;
+      if (expiresRaw) {
+        const ms = Number(expiresRaw);
+        if (Number.isFinite(ms) && ms > 0) expiresAt = new Date(ms).toISOString();
+      }
+      const id = randomUUID();
+      const now = new Date().toISOString();
+      deps.db.prepare(
+        "INSERT INTO subsonic_shares (id, member_id, description, item_ids, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).run(id, member.id, q.description ?? "", JSON.stringify(validIds), expiresAt, now, now);
+      const row = deps.db.prepare(
+        "SELECT id, member_id, description, item_ids, expires_at, created_at, updated_at, last_visited_at, visit_count FROM subsonic_shares WHERE id = ?",
+      ).get(id) as ShareRow;
+      return subsonicOk({ shares: { share: [shareJson(deps, row, state, member.username)] } });
+    }
+    if (endpoint === "updateShare") {
+      const id = q.id;
+      if (!id) return subsonicError(10, "Required parameter is missing");
+      const row = deps.db.prepare(
+        "SELECT id, member_id, description, item_ids, expires_at, created_at, updated_at, last_visited_at, visit_count FROM subsonic_shares WHERE id = ? AND member_id = ?",
+      ).get(id, member.id) as ShareRow | undefined;
+      if (!row) return subsonicError(70, "Requested data was not found");
+      const desc = q.description !== undefined ? q.description : row.description;
+      let expiresAt = row.expires_at;
+      if (raw.has("expires")) {
+        const value = raw.get("expires") ?? "";
+        const ms = Number(value);
+        expiresAt = value && Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null;
+      }
+      deps.db.prepare("UPDATE subsonic_shares SET description = ?, expires_at = ?, updated_at = ? WHERE id = ? AND member_id = ?")
+        .run(desc, expiresAt, new Date().toISOString(), id, member.id);
+      return subsonicOk();
+    }
+    if (endpoint === "deleteShare") {
+      const id = q.id;
+      if (!id) return subsonicError(10, "Required parameter is missing");
+      deps.db.prepare("DELETE FROM subsonic_shares WHERE id = ? AND member_id = ?").run(id, member.id);
+      return subsonicOk();
+    }
 
     if (endpoint === "tokenInfo") return subsonicOk({ tokenInfo: { username: member.username } });
     if (endpoint === "nowPlaying") return subsonicOk({ nowPlaying: { entry: [] } });

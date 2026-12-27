@@ -13,6 +13,7 @@ type RegisterDeps = {
   libraryRoot: string;
   provision(input: ProvisionInput): Promise<Provisioned>;
   publicUrl: string;
+  cloudStorage?: boolean;
 };
 
 export async function registerMember(
@@ -27,13 +28,20 @@ export async function registerMember(
   const tempPassword = randomBytes(12).toString("base64url");
   const memberId = randomUUID();
   const user = await deps.navidrome.createUser({ username, password: tempPassword });
-  // ライブラリのパスはプロビジョニングで作成されるため、先にプロビジョニングする
-  await deps.provision({ memberId, quotaBytes: 5 * 1024 ** 3 });
-  const library = await deps.navidrome.createLibrary({
-    name: username,
-    path: `${deps.libraryRoot}/${memberId}/music`,
-  });
-  await deps.navidrome.assignLibrary(user.id, library.id);
+  try {
+    if (!deps.cloudStorage) {
+      // ライブラリのパスはプロビジョニングで作成されるため、先にプロビジョニングする
+      await deps.provision({ memberId, quotaBytes: 5 * 1024 ** 3 });
+      const library = await deps.navidrome.createLibrary({
+        name: username,
+        path: `${deps.libraryRoot}/${memberId}/music`,
+      });
+      await deps.navidrome.assignLibrary(user.id, library.id);
+    }
+  } catch (err) {
+    await (deps.navidrome as { deleteUser?: (id: string) => Promise<void> }).deleteUser?.(user.id).catch(() => {});
+    throw err;
+  }
 
   const member = createMember(deps.db, {
     id: memberId,

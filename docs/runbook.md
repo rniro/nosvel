@@ -263,7 +263,7 @@ ssh edge 'sudo docker compose -f /opt/music-community/infra/compose/docker-compo
 - nginxが `/music/rest/` と `/music/api/` をappの8081へ転送する
 - 既存のNavidrome接続タイプのアカウントでも動くよう `/music/api/album`・`/music/api/song`・`/music/api/artist`・`/music/api/genre`・`/music/api/playlist` をappが提供する（認証はNavidromeの `/api/user/<uid>` で確認）
 - 音源はB2正本＋LRUキャッシュから配信し、Navidromeには保存しない
-- 対応: ping、アルバム一覧、アルバム、曲、アーティスト、検索、ジャンル、歌詞（同期タイムスタンプ）、ストリーム（Range）、カバーアート、プレイリスト、星評価、評価、再生履歴、ブックマーク、再生キュー、再生位置、ラジオ局、パスワード変更
+- 対応: ping、アルバム一覧、アルバム、曲、アーティスト、検索、ジャンル、歌詞（同期タイムスタンプ）、ストリーム（Range）、カバーアート、プレイリスト、星評価、評価、再生履歴、ブックマーク、再生キュー、再生位置、ラジオ局、パスワード変更、共有リンク（メタデータのみ）、トランスコード（maxBitRate/format指定時）
 - カバーアートはB2キャッシュからffmpegで抽出し、`MUSIC_CACHE_DIR/covers` にJPEGを永続キャッシュする。画像なし曲は`.none`で記録し再抽出を避ける
 - プレイリストは既存の`playlists`/`playlist_items`へ保存する。曲は`added_tracks`へメタデータを複製して関連付ける
 - 星評価は`subsonic_stars`、評価は`subsonic_ratings`、再生履歴は`subsonic_play_history`へ会員ごとに保存する

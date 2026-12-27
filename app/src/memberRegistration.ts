@@ -9,6 +9,7 @@ export type MemberRegistrationDeps = {
   provisioner: { provision(input: ProvisionInput): Promise<Provisioned> };
   libraryRoot: string;
   publicUrl: string;
+  cloudStorage?: boolean;
   reportError(scope: string, err: unknown): void;
 };
 
@@ -26,6 +27,7 @@ export function createMemberRegistration(deps: MemberRegistrationDeps) {
       }
     },
     publicUrl: deps.publicUrl,
+    ...(deps.cloudStorage ? { cloudStorage: true } : {}),
   };
 
   return (contactId: string) => registerMember(registerDeps, { contactId });

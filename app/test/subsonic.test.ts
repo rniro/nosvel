@@ -46,7 +46,7 @@ function setup(coverArt?: (memberId: string, trackId: string) => Promise<{ mime:
   const app = new Hono();
   const verify = vi.fn(async (input: { username: string; token?: string; salt?: string; password?: string }) =>
     (input.username === "alice" || input.username === "bob") && (input.token === "tok" || input.password === "pw"));
-  registerSubsonic(app, { db, library, verifyCredentials: verify, setNavidromePassword: async () => {}, ...(coverArt ? { coverArt } : {}) });
+  registerSubsonic(app, { db, library, verifyCredentials: verify, setNavidromePassword: async () => {}, publicUrl: "https://example.test", ...(coverArt ? { coverArt } : {}) });
   const q = (user: string, extra: Record<string, string> = {}) =>
     new URLSearchParams({ u: user, t: "tok", s: "salt", v: "1.16.1", c: "test", f: "json", ...extra }).toString();
   const getJson = async (endpoint: string, user = "alice", extra: Record<string, string> = {}) => {
@@ -251,6 +251,25 @@ describe("subsonic compatibility API", () => {
     expect(pw["subsonic-response"].status).toBe("ok");
     const badPw = await req("changePassword", [["username", "bob"], ["password", "newpassword123"]]);
     expect(badPw["subsonic-response"].error.code).toBe(70);
+  });
+
+  it("creates, updates and deletes metadata-only shares", async () => {
+    const { app, getJson } = setup();
+    const base = [["u", "alice"], ["t", "tok"], ["s", "salt"], ["v", "1.16.1"], ["c", "test"], ["f", "json"]];
+    const req = async (endpoint: string, pairs: [string, string][] = []) =>
+      (await (await app.request(`/music/rest/${endpoint}.view?${new URLSearchParams([...base, ...pairs]).toString()}`)).json()) as any;
+    const created = await req("createShare", [["id", "t1"], ["description", "my share"]]);
+    const share = created["subsonic-response"].shares.share[0];
+    expect(share).toMatchObject({ description: "my share", username: "alice", visitCount: 0 });
+    expect(share.url).toBe(`https://example.test/share/s/${share.id}`);
+    expect(share.entry.map((s: any) => s.id)).toEqual(["t1"]);
+    expect((await req("getShares"))["subsonic-response"].shares.share.map((x: any) => x.id)).toEqual([share.id]);
+    expect((await req("updateShare", [["id", share.id], ["description", "renamed"]]))["subsonic-response"].status).toBe("ok");
+    expect((await req("getShares"))["subsonic-response"].shares.share[0].description).toBe("renamed");
+    await req("deleteShare", [["id", share.id]]);
+    expect((await req("getShares"))["subsonic-response"].shares.share).toEqual([]);
+    const podcasts = await req("getPodcasts");
+    expect(podcasts["subsonic-response"].podcasts.channel).toEqual([]);
   });
 });
 
