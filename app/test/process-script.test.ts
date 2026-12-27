@@ -26,6 +26,22 @@ print(json.dumps([m.safe_segment("../../etc", "Unknown"), m.safe_segment("A/B\\\
     expect(values[3]).toBe("Artist");
   });
 
+  it("skips beets for fast info-based imports and version tracks", () => {
+    const out = py(`import importlib.util, json
+spec = importlib.util.spec_from_file_location("proc", ${JSON.stringify(script)})
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+print(json.dumps({
+  "derived": m.needs_beets_lookup({}, {"title": "Song", "artist": "Artist"}, "Uploader", ""),
+  "version": m.needs_beets_lookup({}, {}, "Uploader", "Remix"),
+  "complete": m.needs_beets_lookup({"title": "Song", "artist": "Artist", "album": "Album"}, {}, "", ""),
+  "noalbum": m.needs_beets_lookup({"title": "Song", "artist": "Artist", "album": "YouTube Singles"}, {}, "", ""),
+  "noartist": m.needs_beets_lookup({"title": "Song", "artist": "", "album": "Album"}, {}, "", ""),
+}, ensure_ascii=False))
+`);
+    expect(JSON.parse(out)).toEqual({ derived: false, version: false, complete: false, noalbum: true, noartist: true });
+  });
+
   it("normalizes credit chains and swaps reversed title and artist", () => {
     const out = py(`import importlib.util, json
 spec = importlib.util.spec_from_file_location("proc", ${JSON.stringify(script)})

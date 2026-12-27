@@ -183,6 +183,21 @@ def derive_metadata(info: dict, raw_stem: str) -> dict:
     }
 
 
+def needs_beets_lookup(meta: dict, derived: dict, uploader: str = "", version_label: str = "") -> bool:
+    if version_label:
+        return False
+    if derived and (str(derived.get("title") or "").strip() or str(derived.get("artist") or "").strip()):
+        return False
+    title = str(meta.get("title") or "").strip()
+    artist = str(meta.get("artist") or "").strip() or (uploader or "").strip()
+    album = str(meta.get("album") or "").strip()
+    if not title or not artist or artist.lower() == "unknown":
+        return True
+    if not album or album.lower() in {"unknown", "youtube singles"}:
+        return True
+    return False
+
+
 def run_beets(work: Path, config: str, raw: Path) -> Path | None:
     cfg_text = Path(config).read_text()
     cfg_text = (cfg_text
@@ -191,8 +206,18 @@ def run_beets(work: Path, config: str, raw: Path) -> Path | None:
                 .replace("/tmp/beets.log", str(work / "beets.log")))
     cfg = work / "beets.yaml"
     cfg.write_text(cfg_text)
-    subprocess.run(["beet", "-c", str(cfg), "import", "-q", str(raw)],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    template = Path(config).with_name("beets-template.db")
+    db_path = work / "beets_temp.db"
+    if template.is_file() and not db_path.exists():
+        try:
+            shutil.copyfile(template, db_path)
+        except OSError:
+            pass
+    try:
+        subprocess.run(["beet", "-c", str(cfg), "import", "-q", "-s", str(raw)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=45)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     out_dir = work / "beets_out"
     if not out_dir.exists():
         return None
@@ -472,7 +497,9 @@ def main():
         info.get("title", ""), info.get("track", ""), raw.stem,
     ] if x)
     version_label = detect_version(version_source)
-    src = None if version_label else run_beets(work, args.config, raw)
+    raw_meta = read_meta(raw)
+    use_beets = needs_beets_lookup(raw_meta, derived, args.uploader, version_label)
+    src = run_beets(work, args.config, raw) if use_beets else None
     if src is None:
         final_tmp = work / ("fallback" + raw.suffix)
         shutil.copy2(raw, final_tmp)

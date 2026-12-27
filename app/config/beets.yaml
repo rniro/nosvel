@@ -1,17 +1,21 @@
 directory: /tmp/beets_out
 library: /tmp/beets_temp.db
 
+threaded: yes
+
 import:
   copy: no
   move: yes
-  # Final tags are written by process.py after cleaning and iTunes enrichment.
-  # Disable beets tag writing and MusicBrainz matching so wrong matches never
-  # overwrite or fragment artist/album metadata.
-  write: no
-  autotag: no
+  write: yes
+  autotag: yes
+  singletons: yes
+  # Only strong matches are accepted; unmatched files fall back to original tags
   quiet: yes
   quiet_fallback: asis
   timid: no
+  detail: no
+  incremental: no
+  resume: no
   log: /tmp/beets.log
 
 paths:
@@ -19,4 +23,20 @@ paths:
   singleton: $artist/Singles/$title
   comp: Compilations/$album%aunique{}/$track - $title
 
-plugins: []
+plugins:
+  - musicbrainz
+  - fromfilename
+
+musicbrainz:
+  search_limit: 3
+  ratelimit: 1
+  data_source_mismatch_penalty: 0.5
+  genres: no
+  aliases_as_credits: no
+
+match:
+  strong_rec_thresh: 0.04
+  medium_rec_thresh: 0.25
+  preferred:
+    countries: [JP, US, GB]
+    media: [Digital Media, CD]

@@ -17,6 +17,9 @@ COPY src ./src
 COPY scripts ./scripts
 COPY config ./config
 COPY public ./public
+RUN HOME=/tmp/beets-build /opt/py/bin/beet -c /app/config/beets.yaml -l /app/config/beets-template.db stats >/dev/null 2>&1 \
+  && rm -f /app/config/beets-template.db-before-*.bak \
+  && rm -rf /tmp/beets-build
 RUN pnpm build
 RUN groupadd -g 1003 musicmembers && useradd -u 1012 -g 1003 -M -s /usr/sbin/nologin musicapp
 USER 1012:1003
