@@ -6,7 +6,7 @@ import { createMember } from "../src/members.js";
 import { createLibraryTrack, getLibraryTrack } from "../src/libraryCatalog.js";
 import { registerSubsonic, createNavidromeSubsonicAuth } from "../src/portal/subsonic.js";
 
-function setup() {
+function setup(coverArt?: (memberId: string, trackId: string) => Promise<{ mime: string; data: Uint8Array } | null>) {
   const db = openDb(":memory:");
   migrate(db);
   const alice = createMember(db, { navidromeUserId: "nd-a", username: "alice" });
@@ -43,7 +43,7 @@ function setup() {
   const app = new Hono();
   const verify = vi.fn(async (input: { username: string; token?: string; salt?: string; password?: string }) =>
     (input.username === "alice" || input.username === "bob") && (input.token === "tok" || input.password === "pw"));
-  registerSubsonic(app, { db, library, verifyCredentials: verify });
+  registerSubsonic(app, { db, library, verifyCredentials: verify, ...(coverArt ? { coverArt } : {}) });
   const q = (user: string, extra: Record<string, string> = {}) =>
     new URLSearchParams({ u: user, t: "tok", s: "salt", v: "1.16.1", c: "test", f: "json", ...extra }).toString();
   const getJson = async (endpoint: string, user = "alice", extra: Record<string, string> = {}) => {
@@ -138,6 +138,81 @@ describe("subsonic compatibility API", () => {
 
     const bobSong = await getJson("getSong", "bob", { id: other.id });
     expect(bobSong["subsonic-response"].song.title).toBe("Bob Song");
+  });
+
+  it("persists stars and ratings per member", async () => {
+    const { app, getJson } = setup();
+    const base = [["u", "alice"], ["t", "tok"], ["s", "salt"], ["v", "1.16.1"], ["c", "test"], ["f", "json"]];
+    const req = async (endpoint: string, pairs: [string, string][] = []) =>
+      (await (await app.request(`/music/rest/${endpoint}.view?${new URLSearchParams([...base, ...pairs]).toString()}`)).json()) as any;
+    expect((await req("star", [["id", "t1"]]))["subsonic-response"].status).toBe("ok");
+    const starredSong = await getJson("getSong", "alice", { id: "t1" });
+    expect(starredSong["subsonic-response"].song.starred).toBeTruthy();
+    const starred = await req("getStarred2");
+    expect(starred["subsonic-response"].starred2.song.map((s: any) => s.id)).toEqual(["t1"]);
+    await req("unstar", [["id", "t1"]]);
+    expect((await getJson("getSong", "alice", { id: "t1" }))["subsonic-response"].song.starred).toBeUndefined();
+    await req("setRating", [["id", "t1"], ["rating", "4"]]);
+    expect((await getJson("getSong", "alice", { id: "t1" }))["subsonic-response"].song.userRating).toBe(4);
+    await req("setRating", [["id", "t1"], ["rating", "0"]]);
+    expect((await getJson("getSong", "alice", { id: "t1" }))["subsonic-response"].song.userRating).toBeUndefined();
+  });
+
+  it("records play history and serves recent/frequent album lists", async () => {
+    const { app, getJson } = setup();
+    const base = [["u", "alice"], ["t", "tok"], ["s", "salt"], ["v", "1.16.1"], ["c", "test"], ["f", "json"]];
+    const req = async (endpoint: string, pairs: [string, string][] = []) =>
+      (await (await app.request(`/music/rest/${endpoint}.view?${new URLSearchParams([...base, ...pairs]).toString()}`)).json()) as any;
+    await req("scrobble", [["id", "t1"], ["time", "1700000000000"], ["submission", "true"]]);
+    await req("scrobble", [["id", "t1"], ["time", "1700001000000"], ["submission", "true"]]);
+    await req("scrobble", [["id", "t1"], ["time", "1700002000000"], ["submission", "false"]]);
+    expect((await getJson("getSong", "alice", { id: "t1" }))["subsonic-response"].song.playCount).toBe(2);
+    const recent = await getJson("getAlbumList2", "alice", { type: "recent", size: "10", offset: "0" });
+    expect(recent["subsonic-response"].albumList2.album[0].played).toContain("2023-11-14");
+    const frequent = await getJson("getAlbumList2", "alice", { type: "frequent", size: "10", offset: "0" });
+    expect(frequent["subsonic-response"].albumList2.album[0].playCount).toBe(2);
+  });
+
+  it("creates, lists, updates and deletes member playlists", async () => {
+    const { app, getJson } = setup();
+    const req = async (endpoint: string, pairs: [string, string][]) =>
+      (await (await app.request(`/music/rest/${endpoint}.view?${new URLSearchParams([["u", "alice"], ["t", "tok"], ["s", "salt"], ["v", "1.16.1"], ["c", "test"], ["f", "json"], ...pairs]).toString()}`)).json()) as any;
+    const created = await req("createPlaylist", [["name", "Mix"], ["songId", "t1"], ["songId", "t2"]]);
+    const pl = created["subsonic-response"].playlist;
+    expect(pl).toMatchObject({ name: "Mix", songCount: 2, owner: "alice" });
+    expect(pl.entry.map((s: any) => s.id).sort()).toEqual(["t1", "t2"]);
+    const lists = await req("getPlaylists", []);
+    expect(lists["subsonic-response"].playlists.playlist.map((x: any) => x.id)).toEqual([pl.id]);
+    const detail = await getJson("getPlaylist", "alice", { id: pl.id });
+    expect(detail["subsonic-response"].playlist.entry).toHaveLength(2);
+    await req("updatePlaylist", [["playlistId", pl.id], ["name", "Mix2"], ["songIndexToRemove", "0"]]);
+    const after = await getJson("getPlaylist", "alice", { id: pl.id });
+    expect(after["subsonic-response"].playlist.name).toBe("Mix2");
+    expect(after["subsonic-response"].playlist.songCount).toBe(1);
+    const cross = await getJson("getPlaylist", "bob", { id: pl.id });
+    expect(cross["subsonic-response"].error.code).toBe(70);
+    await req("deletePlaylist", [["id", pl.id]]);
+    const empty = await req("getPlaylists", []);
+    expect(empty["subsonic-response"].playlists.playlist).toEqual([]);
+  });
+
+  it("serves cover art only to the owning member", async () => {
+    const calls: string[] = [];
+    const { app, q, getJson, alice, t1 } = setup(async (memberId, trackId) => {
+      calls.push(`${memberId}:${trackId}`);
+      return { mime: "image/jpeg", data: new Uint8Array([1, 2, 3]) };
+    });
+    const song = await getJson("getSong", "alice", { id: t1.id });
+    const coverId = song["subsonic-response"].song.coverArt;
+    expect(coverId).toMatch(/^alb_/);
+    const res = await app.request(`/music/rest/getCoverArt.view?${q("alice", { id: coverId })}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect(Array.from(new Uint8Array(await res.arrayBuffer()))).toEqual([1, 2, 3]);
+    expect(calls[0]).toBe(`${alice.id}:${t1.id}`);
+    const cross = await app.request(`/music/rest/getCoverArt.view?${q("bob", { id: t1.id })}`);
+    const crossJson = (await cross.json()) as any;
+    expect(crossJson["subsonic-response"].error.code).toBe(70);
   });
 });
 

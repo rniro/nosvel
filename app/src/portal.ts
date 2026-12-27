@@ -105,6 +105,7 @@ export function createPortalApp(deps: PortalDeps): Hono {
     db: deps.db,
     verifyCredentials: deps.subsonicAuth ?? (async () => false),
     ...(deps.library?.stream ? { library: { stream: deps.library.stream } } : {}),
+    ...(deps.coverArt ? { coverArt: deps.coverArt } : {}),
   });
 
   registerPortalExtras(app, deps, { current: ctx.current, page });

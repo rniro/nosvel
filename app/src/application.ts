@@ -13,6 +13,7 @@ import { memberMediaRoot, remainingMemberQuota } from "./memberMedia.js";
 import { createB2ObjectStorage } from "./objectStorage.js";
 import { createTrackCache } from "./trackCache.js";
 import { createCloudIngest, createCloudMemberLibrary, remainingLibraryQuota } from "./cloudLibrary.js";
+import { createCoverArtProvider } from "./coverArt.js";
 import { createMemberAccount } from "./memberAccount.js";
 import { createMemberRegistration } from "./memberRegistration.js";
 import { createMemberNotifier } from "./notifications.js";
@@ -77,6 +78,7 @@ const cloud = config.b2S3Endpoint && config.b2S3Region && config.b2S3Bucket
         cache,
         library: createCloudMemberLibrary({ db, storage, cache }),
         ingest: createCloudIngest({ db, storage, processedDir: config.processedDir }),
+        coverArt: createCoverArtProvider({ db, cache }),
         remainingQuota: (memberId: string) => remainingLibraryQuota(db, memberId),
       };
     })()
@@ -177,7 +179,7 @@ const portalServer = await launchPortalServer({
     webPush,
     webRegistration,
     subsonicAuth: createNavidromeSubsonicAuth(config.navidromeUrl),
-    ...(cloud ? { library: cloud.library } : {}),
+    ...(cloud ? { library: cloud.library, coverArt: cloud.coverArt } : {}),
   }),
   port: config.healthPort,
   host: "0.0.0.0",

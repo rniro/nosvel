@@ -262,8 +262,11 @@ ssh edge 'sudo docker compose -f /opt/music-community/infra/compose/docker-compo
 - ユーザー名・パスワード: Nosvelのログイン情報と同じ
 - nginxが `/music/rest/` をappの8081へ転送する
 - 音源はB2正本＋LRUキャッシュから配信し、Navidromeには保存しない
-- 対応: ping、アルバム一覧、アルバム、曲、アーティスト、検索、ジャンル、歌詞、ストリーム（Range）
-- 未対応: カバーアート、プレイリスト、星評価・再生履歴の保存（空または無視）
+- 対応: ping、アルバム一覧、アルバム、曲、アーティスト、検索、ジャンル、歌詞、ストリーム（Range）、カバーアート、プレイリスト、星評価、再生履歴
+- カバーアートはB2キャッシュからffmpegで抽出し、メモリに24MBまでキャッシュする
+- プレイリストは既存の`playlists`/`playlist_items`へ保存する。曲は`added_tracks`へメタデータを複製して関連付ける
+- 星評価は`subsonic_stars`、評価は`subsonic_ratings`、再生履歴は`subsonic_play_history`へ会員ごとに保存する
+- 再生履歴は`getAlbumList2`の`recent`/`frequent`、曲の`playCount`へ反映する
 - 既存のNavic接続が古いサーバー種別を保持している場合は、ライブラリ再同期または接続の再作成を行う
 - 認証確認の例（パスワードは表示しない）:
   ```bash

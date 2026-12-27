@@ -59,6 +59,7 @@ export type PortalWiringDeps = {
   webRegistration?: PortalDeps["webRegistration"];
   library?: PortalDeps["library"];
   subsonicAuth?: PortalDeps["subsonicAuth"];
+  coverArt?: PortalDeps["coverArt"];
 };
 
 export function createPortalDeps(deps: PortalWiringDeps): PortalDeps {
@@ -145,5 +146,6 @@ export function createPortalDeps(deps: PortalWiringDeps): PortalDeps {
     publicUrl: config.publicUrl,
     push: deps.webPush,
     ...(deps.subsonicAuth ? { subsonicAuth: deps.subsonicAuth } : {}),
+    ...(deps.coverArt ? { coverArt: deps.coverArt } : {}),
   };
 }

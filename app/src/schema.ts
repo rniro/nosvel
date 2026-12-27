@@ -296,6 +296,26 @@ export function migrate(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_friendships_addressee ON friendships(addressee_id, status);
     CREATE INDEX IF NOT EXISTS idx_login_tokens_expiry ON login_tokens(expires_at);
     CREATE INDEX IF NOT EXISTS idx_channel_previews_expiry ON channel_previews(expires_at);
+    CREATE TABLE IF NOT EXISTS subsonic_stars (
+      member_id TEXT NOT NULL REFERENCES members(id),
+      item_id TEXT NOT NULL,
+      starred_at TEXT NOT NULL,
+      PRIMARY KEY (member_id, item_id)
+    );
+    CREATE TABLE IF NOT EXISTS subsonic_ratings (
+      member_id TEXT NOT NULL REFERENCES members(id),
+      item_id TEXT NOT NULL,
+      rating INTEGER NOT NULL CHECK (rating >= 0 AND rating <= 5),
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (member_id, item_id)
+    );
+    CREATE TABLE IF NOT EXISTS subsonic_play_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id TEXT NOT NULL REFERENCES members(id),
+      track_id TEXT NOT NULL REFERENCES library_tracks(id),
+      played_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_subsonic_play_history_member ON subsonic_play_history(member_id, track_id, played_at DESC);
     INSERT OR IGNORE INTO added_tracks (id, member_id, job_id, url, title, artist, album, has_art, has_lyrics, added_at)
       SELECT i.id, j.member_id, i.job_id, i.url, COALESCE(i.title, ''), COALESCE(i.artist, ''), COALESCE(i.album, ''),
         i.has_art, i.has_lyrics, COALESCE(i.added_at, j.finished_at, j.created_at)
