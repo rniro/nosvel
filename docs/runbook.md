@@ -260,7 +260,8 @@ ssh edge 'sudo docker compose -f /opt/music-community/infra/compose/docker-compo
 
 - サーバーURL: `https://nosvel.example.com/music`
 - ユーザー名・パスワード: Nosvelのログイン情報と同じ
-- nginxが `/music/rest/` をappの8081へ転送する
+- nginxが `/music/rest/` と `/music/api/` をappの8081へ転送する
+- 既存のNavidrome接続タイプのアカウントでも動くよう `/music/api/album`・`/music/api/song` をappが提供する（認証はNavidromeの `/api/user/<uid>` で確認）
 - 音源はB2正本＋LRUキャッシュから配信し、Navidromeには保存しない
 - 対応: ping、アルバム一覧、アルバム、曲、アーティスト、検索、ジャンル、歌詞、ストリーム（Range）、カバーアート、プレイリスト、星評価、再生履歴
 - カバーアートはB2キャッシュからffmpegで抽出し、メモリに24MBまでキャッシュする

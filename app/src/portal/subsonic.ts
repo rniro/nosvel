@@ -39,7 +39,7 @@ const API_VERSION = "1.16.1";
 const SERVER_TYPE = "nosvel";
 const SERVER_VERSION = "nosvel-1.0";
 
-type UserState = {
+export type UserState = {
   stars: Map<string, string>;
   ratings: Map<string, number>;
   plays: Map<string, { count: number; last: string }>;
@@ -49,7 +49,7 @@ function emptyState(): UserState {
   return { stars: new Map(), ratings: new Map(), plays: new Map() };
 }
 
-function loadState(db: DatabaseSync, memberId: string): UserState {
+export function loadState(db: DatabaseSync, memberId: string): UserState {
   const state = emptyState();
   const stars = db.prepare("SELECT item_id, starred_at FROM subsonic_stars WHERE member_id = ?").all(memberId) as { item_id: string; starred_at: string }[];
   for (const row of stars) state.stars.set(row.item_id, row.starred_at);
@@ -111,11 +111,11 @@ function hashId(prefix: string, value: string): string {
   return `${prefix}_${createHash("sha256").update(value).digest("hex").slice(0, 20)}`;
 }
 
-function artistId(name: string): string {
+export function artistId(name: string): string {
   return hashId("art", name);
 }
 
-function albumId(track: LibraryTrack): string {
+export function albumId(track: LibraryTrack): string {
   return hashId("alb", `${track.albumArtist}\u0000${track.album}`);
 }
 
@@ -204,7 +204,7 @@ function albumJson(tracks: LibraryTrack[], includeSongs: boolean, state: UserSta
   return album;
 }
 
-function groupAlbums(tracks: LibraryTrack[]): { id: string; tracks: LibraryTrack[] }[] {
+export function groupAlbums(tracks: LibraryTrack[]): { id: string; tracks: LibraryTrack[] }[] {
   const map = new Map<string, LibraryTrack[]>();
   for (const track of tracks) {
     const id = albumId(track);
@@ -342,7 +342,11 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       if (!id) return subsonicError(10, "Required parameter is missing");
       if (!deps.coverArt) return subsonicError(70, "Requested data was not found");
       let track: LibraryTrack | undefined;
-      if (id.startsWith("alb_")) {
+      if (id.startsWith("al-")) {
+        const candidate = id.slice(3);
+        const group = groupAlbums(tracks).find((g) => candidate === g.id || candidate.startsWith(g.id + "_"));
+        track = group?.tracks.find((t) => t.hasArt) ?? group?.tracks[0];
+      } else if (id.startsWith("alb_")) {
         const group = groupAlbums(tracks).find((g) => g.id === id);
         track = group?.tracks.find((t) => t.hasArt) ?? group?.tracks[0];
       } else if (id.startsWith("art_")) {

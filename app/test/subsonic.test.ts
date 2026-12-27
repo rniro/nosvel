@@ -210,6 +210,9 @@ describe("subsonic compatibility API", () => {
     expect(res.headers.get("content-type")).toBe("image/jpeg");
     expect(Array.from(new Uint8Array(await res.arrayBuffer()))).toEqual([1, 2, 3]);
     expect(calls[0]).toBe(`${alice.id}:${t1.id}`);
+    const nativeRes = await app.request(`/music/rest/getCoverArt.view?${q("alice", { id: `al-${coverId}` })}`);
+    expect(nativeRes.status).toBe(200);
+    expect(nativeRes.headers.get("content-type")).toBe("image/jpeg");
     const cross = await app.request(`/music/rest/getCoverArt.view?${q("bob", { id: t1.id })}`);
     const crossJson = (await cross.json()) as any;
     expect(crossJson["subsonic-response"].error.code).toBe(70);

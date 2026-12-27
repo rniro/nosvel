@@ -1,0 +1,216 @@
+import { createHash } from "node:crypto";
+import type { Context, Hono } from "hono";
+import type { DatabaseSync } from "node:sqlite";
+import { getLibraryTrack, listLibraryTracks, type LibraryTrack } from "../libraryCatalog.js";
+import { findByUsername } from "../members.js";
+import { albumId, artistId, groupAlbums, loadState, type UserState } from "./subsonic.js";
+
+export type NavidromeNativeAuth = (token: string) => Promise<string | null>;
+
+export type NavidromeNativeDeps = {
+  db: DatabaseSync;
+  authenticate: NavidromeNativeAuth;
+};
+
+export function createNavidromeNativeAuth(
+  navidromeUrl: string,
+  fetchImpl: typeof fetch = fetch,
+): NavidromeNativeAuth {
+  const base = navidromeUrl.replace(/\/+$/, "");
+  const cache = new Map<string, { username: string; expiresAt: number }>();
+  const ttlMs = 2 * 60 * 1000;
+
+  return async (token) => {
+    if (!token) return null;
+    const key = createHash("sha256").update(token).digest("hex");
+    const cached = cache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.username;
+    const parts = token.split(".");
+    if (parts.length < 2) return null;
+    let uid = "";
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as { uid?: unknown };
+      if (typeof payload.uid === "string") uid = payload.uid;
+    } catch {
+      return null;
+    }
+    if (!uid) return null;
+    try {
+      const res = await fetchImpl(`${base}/api/user/${encodeURIComponent(uid)}`, {
+        headers: { "x-nd-authorization": `Bearer ${token}` },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { id?: unknown; userName?: unknown };
+      if (data.id !== uid || typeof data.userName !== "string") return null;
+      if (cache.size > 1000) cache.clear();
+      cache.set(key, { username: data.userName, expiresAt: Date.now() + ttlMs });
+      return data.userName;
+    } catch {
+      return null;
+    }
+  };
+}
+
+function yearOf(date: string): number | undefined {
+  const m = /^(\d{4})/.exec(date);
+  return m ? Number(m[1]) : undefined;
+}
+
+function nativeAlbumJson(group: { id: string; tracks: LibraryTrack[] }, state: UserState): Record<string, unknown> {
+  const first = group.tracks[0];
+  const artist = first.albumArtist || first.artist;
+  const years = group.tracks.map((t) => yearOf(t.date)).filter((y): y is number => y !== undefined);
+  const created = group.tracks.reduce((min, t) => (t.addedAt < min ? t.addedAt : min), first.addedAt);
+  const genre = group.tracks.find((t) => t.genre)?.genre;
+  const playCount = group.tracks.reduce((sum, t) => sum + (state.plays.get(t.id)?.count ?? 0), 0);
+  const playDates = group.tracks.map((t) => state.plays.get(t.id)?.last).filter((v): v is string => Boolean(v)).sort();
+  const ratings = group.tracks.map((t) => state.ratings.get(t.id)).filter((v): v is number => Boolean(v));
+  const avgRating = ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : undefined;
+  const starred = state.stars.get(group.id);
+  const item: Record<string, unknown> = {
+    id: group.id,
+    libraryId: 1,
+    name: first.album,
+    albumArtist: artist,
+    albumArtistId: artistId(artist),
+    songCount: group.tracks.length,
+    duration: Math.round(group.tracks.reduce((sum, t) => sum + (t.durationSec ?? 0), 0)),
+    size: group.tracks.reduce((sum, t) => sum + t.sizeBytes, 0),
+    date: first.date || undefined,
+    genre: genre || undefined,
+    genres: genre ? [{ name: genre }] : [],
+    createdAt: created,
+    starred: Boolean(starred),
+    playCount,
+  };
+  if (years.length) {
+    item.minYear = Math.min(...years);
+    item.maxYear = Math.max(...years);
+  }
+  if (starred) item.starredAt = starred;
+  if (playDates.length) item.playDate = playDates[playDates.length - 1];
+  if (avgRating !== undefined) item.rating = Math.round(avgRating);
+  return item;
+}
+
+function nativeSongJson(track: LibraryTrack, state: UserState): Record<string, unknown> {
+  const ext = track.ext.startsWith(".") ? track.ext.slice(1) : track.ext;
+  const year = yearOf(track.date);
+  const starred = state.stars.get(track.id);
+  const rating = state.ratings.get(track.id);
+  const play = state.plays.get(track.id);
+  const item: Record<string, unknown> = {
+    id: track.id,
+    libraryId: 1,
+    title: track.title,
+    album: track.album,
+    albumId: albumId(track),
+    albumArtistId: artistId(track.albumArtist),
+    albumArtist: track.albumArtist,
+    artistId: artistId(track.artist),
+    artist: track.artist,
+    path: track.objectKey,
+    hasCoverArt: false,
+    trackNumber: track.trackNo ?? undefined,
+    discNumber: 1,
+    size: track.sizeBytes,
+    suffix: ext,
+    duration: track.durationSec ?? 0,
+    genre: track.genre || undefined,
+    genres: track.genre ? [{ name: track.genre }] : [],
+    createdAt: track.addedAt,
+    starred: Boolean(starred),
+    playCount: play?.count ?? 0,
+  };
+  if (year !== undefined) item.year = year;
+  if (starred) item.starredAt = starred;
+  if (play?.last) item.playDate = play.last;
+  if (rating) item.rating = rating;
+  return item;
+}
+
+function pageSlice<T>(items: T[], startRaw: string | undefined, endRaw: string | undefined): T[] {
+  const start = Math.max(0, Number(startRaw ?? 0) || 0);
+  const end = Number(endRaw ?? 0) || 0;
+  if (start === 0 && end === 0) return items;
+  if (end <= start) return [];
+  return items.slice(start, end);
+}
+
+function sortItems<T extends Record<string, unknown>>(items: T[], sort: string, order: string): T[] {
+  const dir = order.toUpperCase() === "DESC" ? -1 : 1;
+  const compare = (a: T, b: T): number => {
+    if (sort === "album") {
+      return String(a.album ?? "").localeCompare(String(b.album ?? ""))
+        || Number(a.discNumber ?? 0) - Number(b.discNumber ?? 0)
+        || Number(a.trackNumber ?? 0) - Number(b.trackNumber ?? 0);
+    }
+    if (sort === "artist" || sort === "albumArtist") {
+      return String(a.artist ?? a.albumArtist ?? "").localeCompare(String(b.artist ?? b.albumArtist ?? ""));
+    }
+    if (sort === "title") return String(a.title ?? a.name ?? "").localeCompare(String(b.title ?? b.name ?? ""));
+    if (sort === "year") return Number(a.year ?? a.maxYear ?? 0) - Number(b.year ?? b.maxYear ?? 0);
+    return String(a.name ?? a.title ?? "").localeCompare(String(b.name ?? b.title ?? ""));
+  };
+  return [...items].sort((a, b) => compare(a, b) * dir);
+}
+
+export function registerNavidromeNative(app: Hono, deps: NavidromeNativeDeps): void {
+  async function authenticate(c: Context) {
+    const header = c.req.header("x-nd-authorization") ?? "";
+    const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+    if (!token) return null;
+    const username = await deps.authenticate(token);
+    if (!username) return null;
+    const member = findByUsername(deps.db, username);
+    return member && member.status === "active" ? member : null;
+  }
+
+  app.get("/music/api/album", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    const tracks = listLibraryTracks(deps.db, member.id);
+    const state = loadState(deps.db, member.id);
+    let albums = groupAlbums(tracks).map((g) => nativeAlbumJson(g, state));
+    albums = sortItems(albums, c.req.query("_sort") ?? "name", c.req.query("_order") ?? "ASC");
+    return c.json(pageSlice(albums, c.req.query("_start"), c.req.query("_end")));
+  });
+
+  app.get("/music/api/album/:id", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    const tracks = listLibraryTracks(deps.db, member.id);
+    const group = groupAlbums(tracks).find((g) => g.id === c.req.param("id"));
+    if (!group) return c.json({ error: "Not found" }, 404);
+    return c.json(nativeAlbumJson(group, loadState(deps.db, member.id)));
+  });
+
+  app.get("/music/api/song", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    const tracks = listLibraryTracks(deps.db, member.id);
+    const state = loadState(deps.db, member.id);
+    const albumFilter = c.req.query("album_id");
+    const artistFilter = c.req.query("artist_id");
+    let songs = tracks.map((t) => nativeSongJson(t, state));
+    if (albumFilter) songs = songs.filter((s) => s.albumId === albumFilter);
+    if (artistFilter) songs = songs.filter((s) => s.artistId === artistFilter || s.albumArtistId === artistFilter);
+    songs = sortItems(songs, c.req.query("_sort") ?? "album", c.req.query("_order") ?? "ASC");
+    return c.json(pageSlice(songs, c.req.query("_start"), c.req.query("_end")));
+  });
+
+  app.get("/music/api/song/:id", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    const track = getLibraryTrack(deps.db, member.id, c.req.param("id"));
+    if (!track) return c.json({ error: "Not found" }, 404);
+    return c.json(nativeSongJson(track, loadState(deps.db, member.id)));
+  });
+
+  app.get("/music/api/playlist", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    return c.json([]);
+  });
+}

@@ -60,6 +60,7 @@ export type PortalWiringDeps = {
   library?: PortalDeps["library"];
   subsonicAuth?: PortalDeps["subsonicAuth"];
   coverArt?: PortalDeps["coverArt"];
+  navidromeNativeAuth?: PortalDeps["navidromeNativeAuth"];
 };
 
 export function createPortalDeps(deps: PortalWiringDeps): PortalDeps {
@@ -147,5 +148,6 @@ export function createPortalDeps(deps: PortalWiringDeps): PortalDeps {
     push: deps.webPush,
     ...(deps.subsonicAuth ? { subsonicAuth: deps.subsonicAuth } : {}),
     ...(deps.coverArt ? { coverArt: deps.coverArt } : {}),
+    ...(deps.navidromeNativeAuth ? { navidromeNativeAuth: deps.navidromeNativeAuth } : {}),
   };
 }

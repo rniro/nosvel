@@ -15,6 +15,7 @@ import { registerAdd } from "./portal/add.js";
 import { registerPush } from "./portal/push.js";
 import { registerWebRegistration } from "./portal/register.js";
 import { registerSubsonic } from "./portal/subsonic.js";
+import { registerNavidromeNative } from "./portal/navidromeNative.js";
 
 export type { PortalDeps } from "./portal/context.js";
 
@@ -101,6 +102,10 @@ export function createPortalApp(deps: PortalDeps): Hono {
   registerPlaylists(app, ctx);
   registerLibrary(app, ctx);
   registerAdd(app, ctx);
+  registerNavidromeNative(app, {
+    db: deps.db,
+    authenticate: deps.navidromeNativeAuth ?? (async () => null),
+  });
   registerSubsonic(app, {
     db: deps.db,
     verifyCredentials: deps.subsonicAuth ?? (async () => false),

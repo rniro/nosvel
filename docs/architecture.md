@@ -126,7 +126,7 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - `/share/library`はメンバーのライブラリだけを検索
 - 曲ストリームURLは短命の署名トークンで保護
 - Navic等のSubsonicクライアントは `/music/rest/*` を利用する。`u/t/s`（または`p`）をNavidromeの `/rest/ping` で検証し、`library_tracks` をメンバーIDで絞って返す。`stream` はB2キャッシュのRange配信を使う
-- Subsonic互換APIはアルバム一覧・アルバム・曲・アーティスト・検索・ジャンル・歌詞・ストリーム・カバーアート・プレイリスト・星評価・再生履歴に対応する。カバーアートはB2キャッシュからffmpegで埋め込み画像を抽出しメモリにキャッシュする。星評価は`subsonic_stars`、評価は`subsonic_ratings`、再生履歴は`subsonic_play_history`に会員ごとに保存する
+- Subsonic互換APIはアルバム一覧・アルバム・曲・アーティスト・検索・ジャンル・歌詞・ストリーム・カバーアート・プレイリスト・星評価・再生履歴に対応する。既存のNavidrome接続タイプのNavic向けに `/music/api/album`・`/music/api/song` のネイティブAPI互換も提供し、認証トークンはNavidromeの `/api/user/<uid>` で検証する。カバーアートはB2キャッシュからffmpegで埋め込み画像を抽出しメモリにキャッシュする。星評価は`subsonic_stars`、評価は`subsonic_ratings`、再生履歴は`subsonic_play_history`に会員ごとに保存する
 
 Navidromeの管理者アカウントは認証管理用。一般メンバーの音源アクセスはapp側の`memberId`検査とB2オブジェクトキーで分離する。Navidromeの通常ユーザーは本人の旧ライブラリにだけ割り当てられているが、現在そのカタログは空。
 

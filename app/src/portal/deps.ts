@@ -6,6 +6,7 @@ import type { JobItemInput } from "../downloadJobs.js";
 import type { WebPushService } from "../webPush.js";
 import type { WebRegisterInput, WebRegisterResult } from "../webRegistration.js";
 import type { SubsonicAuthVerifier } from "./subsonic.js";
+import type { NavidromeNativeAuth } from "./navidromeNative.js";
 import type { CoverArtProvider } from "../coverArt.js";
 
 export type CommonPortalDeps = {
@@ -71,6 +72,7 @@ export type LibraryPortalDeps = {
 
 export type SubsonicPortalDeps = {
   subsonicAuth?: SubsonicAuthVerifier;
+  navidromeNativeAuth?: NavidromeNativeAuth;
   coverArt?: CoverArtProvider;
 };
 

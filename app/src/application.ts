@@ -21,6 +21,7 @@ import { createNavidromeScanManager } from "./navidromeScan.js";
 import { createBotContext, createSimplexRuntime } from "./simplex/runtime.js";
 import { createPortalDeps } from "./portal/wiring.js";
 import { createNavidromeSubsonicAuth } from "./portal/subsonic.js";
+import { createNavidromeNativeAuth } from "./portal/navidromeNative.js";
 import { createMediaWorkers } from "./mediaWorkers.js";
 import { createWebRegistration } from "./webRegistration.js";
 
@@ -179,6 +180,7 @@ const portalServer = await launchPortalServer({
     webPush,
     webRegistration,
     subsonicAuth: createNavidromeSubsonicAuth(config.navidromeUrl),
+    navidromeNativeAuth: createNavidromeNativeAuth(config.navidromeUrl),
     ...(cloud ? { library: cloud.library, coverArt: cloud.coverArt } : {}),
   }),
   port: config.healthPort,
