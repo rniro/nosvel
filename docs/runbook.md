@@ -256,6 +256,24 @@ ssh edge 'sudo docker compose -f /opt/music-community/infra/compose/docker-compo
 
 `ND_SCANNER_PURGEMISSING=always` を設定済み。旧カタログの削除はフルスキャン（Subsonic `startScan?fullScan=true`）で行い、ログの `Purged missing items` を確認する。
 
+### Subsonicクライアント（Navic）設定
+
+- サーバーURL: `https://nosvel.example.com/music`
+- ユーザー名・パスワード: Nosvelのログイン情報と同じ
+- nginxが `/music/rest/` をappの8081へ転送する
+- 音源はB2正本＋LRUキャッシュから配信し、Navidromeには保存しない
+- 対応: ping、アルバム一覧、アルバム、曲、アーティスト、検索、ジャンル、歌詞、ストリーム（Range）
+- 未対応: カバーアート、プレイリスト、星評価・再生履歴の保存（空または無視）
+- 既存のNavic接続が古いサーバー種別を保持している場合は、ライブラリ再同期または接続の再作成を行う
+- 認証確認の例（パスワードは表示しない）:
+  ```bash
+  salt=$(openssl rand -hex 8)
+  token=$(printf '%s%s' "$PASSWORD" "$salt" | openssl dgst -md5 -hex | awk '{print $NF}')
+  curl -sS "https://nosvel.example.com/music/rest/ping.view?u=$USER&t=$token&s=$salt&v=1.16.1&c=check&f=json"
+  ```
+- nginx設定のバックアップ: `/etc/nginx/sites-available/nosvel.conf.bak-pre-subsonic`
+
+
 ```bash
 ssh edge 'cd /opt/music-community && sudo docker compose -f infra/compose/docker-compose.yml logs --tail=100 navidrome app'
 ```

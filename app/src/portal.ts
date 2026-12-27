@@ -14,6 +14,7 @@ import { registerLibrary } from "./portal/library.js";
 import { registerAdd } from "./portal/add.js";
 import { registerPush } from "./portal/push.js";
 import { registerWebRegistration } from "./portal/register.js";
+import { registerSubsonic } from "./portal/subsonic.js";
 
 export type { PortalDeps } from "./portal/context.js";
 
@@ -100,6 +101,11 @@ export function createPortalApp(deps: PortalDeps): Hono {
   registerPlaylists(app, ctx);
   registerLibrary(app, ctx);
   registerAdd(app, ctx);
+  registerSubsonic(app, {
+    db: deps.db,
+    verifyCredentials: deps.subsonicAuth ?? (async () => false),
+    ...(deps.library?.stream ? { library: { stream: deps.library.stream } } : {}),
+  });
 
   registerPortalExtras(app, deps, { current: ctx.current, page });
   return app;

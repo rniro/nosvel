@@ -62,6 +62,7 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - `app/src/portal/wiring.ts`: ポータル向け依存アダプタの生成
 - `app/src/portal/push.ts`: Web Push公開鍵、購読登録、通知必須ゲート、通知一覧
 - `app/src/portal/register.ts`: Web参加登録フォーム
+- `app/src/portal/subsonic.ts`: Subsonic互換API（Navic等のクライアント向け）。認証はNavidromeのSubsonic pingへ委譲し、曲データとストリームはB2正本・キャッシュから返す
 - `app/src/webPush.ts`: VAPID設定、購読管理、Web Push送信、失効購読削除
 - `app/src/webRegistration.ts`: Web参加登録（Navidrome作成、容量割当、通知購読必須）
 - `app/src/pipeline.ts`: 音源処理と processor連携
@@ -124,6 +125,8 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - プレイリストとフレンドはapp DBに保存
 - `/share/library`はメンバーのライブラリだけを検索
 - 曲ストリームURLは短命の署名トークンで保護
+- Navic等のSubsonicクライアントは `/music/rest/*` を利用する。`u/t/s`（または`p`）をNavidromeの `/rest/ping` で検証し、`library_tracks` をメンバーIDで絞って返す。`stream` はB2キャッシュのRange配信を使う
+- Subsonic互換APIはアルバム一覧・アルバム・曲・アーティスト・検索・ジャンル・歌詞・ストリームに対応する。カバーアート、プレイリスト、星評価・再生履歴の保存は未対応（空または無視）
 
 Navidromeの管理者アカウントは認証管理用。一般メンバーの音源アクセスはapp側の`memberId`検査とB2オブジェクトキーで分離する。Navidromeの通常ユーザーは本人の旧ライブラリにだけ割り当てられているが、現在そのカタログは空。
 
@@ -133,7 +136,7 @@ edge がアプリ実行・公開側の nginx リバースプロキシ・TLS終�
 
 - 外部公開の主経路はポータル。Navidrome `/music` は認証付きで残るが曲カタログは空
 - app と Navidrome は edge の loopback から公開エッジへ転送
-- Navidromeは認証付きで `/music` を提供
+- Navidromeは認証付きで `/music` を提供するが、曲カタログは空。`/music/rest/` はnginxからappへ転送する
 - processorはcomposeネットワーク内だけで待ち受ける
 - SMB/SFTPや直接ファイル共有の公開経路は存在しない
 

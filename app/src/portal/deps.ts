@@ -5,6 +5,7 @@ import type { ChannelFetchResult } from "../ytdlp.js";
 import type { JobItemInput } from "../downloadJobs.js";
 import type { WebPushService } from "../webPush.js";
 import type { WebRegisterInput, WebRegisterResult } from "../webRegistration.js";
+import type { SubsonicAuthVerifier } from "./subsonic.js";
 
 export type CommonPortalDeps = {
   db: DatabaseSync;
@@ -67,6 +68,10 @@ export type LibraryPortalDeps = {
   verifyStreamToken?: (token: string) => { memberId: string; songId: string } | null;
 };
 
+export type SubsonicPortalDeps = {
+  subsonicAuth?: SubsonicAuthVerifier;
+};
+
 export type OperationsPortalDeps = {
   operatorName?: string;
   operatorContact?: string;
@@ -84,4 +89,5 @@ export type PortalDeps =
   & AccountPortalDeps
   & LibraryPortalDeps
   & OperationsPortalDeps
-  & PushPortalDeps;
+  & PushPortalDeps
+  & SubsonicPortalDeps;
