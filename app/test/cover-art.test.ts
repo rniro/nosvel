@@ -26,13 +26,16 @@ describe("cover art provider", () => {
     try {
       const runFfmpeg = vi.fn(async (_args: string[]) => new Uint8Array([0xff, 0xd8, 0xff]));
       const provider = createCoverArtProvider({
-        db, cache: { ensureCached: vi.fn(async () => join(root, "audio.mp3")) }, runFfmpeg,
+        db, cache: { ensureCached: vi.fn(async () => join(root, "audio.mp3")) }, cacheDir: join(root, "cache"), runFfmpeg,
       });
       const first = await provider(member.id, track.id);
       expect(first?.mime).toBe("image/jpeg");
       expect(Array.from(first?.data ?? [])).toEqual([0xff, 0xd8, 0xff]);
       expect(runFfmpeg).toHaveBeenCalledTimes(1);
       await provider(member.id, track.id);
+      expect(runFfmpeg).toHaveBeenCalledTimes(1);
+      const fresh = createCoverArtProvider({ db, cache: { ensureCached: vi.fn(async () => join(root, "audio.mp3")) }, cacheDir: join(root, "cache"), runFfmpeg });
+      expect((await fresh(member.id, track.id))?.data.length).toBe(3);
       expect(runFfmpeg).toHaveBeenCalledTimes(1);
       expect(await provider("other", track.id)).toBeNull();
     } finally {
@@ -44,9 +47,10 @@ describe("cover art provider", () => {
     const { root, db, member, track } = setup();
     try {
       const provider = createCoverArtProvider({
-        db, cache: { ensureCached: vi.fn(async () => join(root, "audio.mp3")) },
+        db, cache: { ensureCached: vi.fn(async () => join(root, "audio.mp3")) }, cacheDir: join(root, "cache"),
         runFfmpeg: vi.fn(async () => { throw new Error("no artwork"); }),
       });
+      expect(await provider(member.id, track.id)).toBeNull();
       expect(await provider(member.id, track.id)).toBeNull();
     } finally {
       rmSync(root, { recursive: true, force: true });

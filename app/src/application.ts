@@ -79,7 +79,7 @@ const cloud = config.b2S3Endpoint && config.b2S3Region && config.b2S3Bucket
         cache,
         library: createCloudMemberLibrary({ db, storage, cache }),
         ingest: createCloudIngest({ db, storage, processedDir: config.processedDir }),
-        coverArt: createCoverArtProvider({ db, cache }),
+        coverArt: createCoverArtProvider({ db, cache, cacheDir: config.musicCacheDir }),
         remainingQuota: (memberId: string) => remainingLibraryQuota(db, memberId),
       };
     })()
