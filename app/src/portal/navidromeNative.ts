@@ -3,6 +3,7 @@ import type { Context, Hono } from "hono";
 import type { DatabaseSync } from "node:sqlite";
 import { getLibraryTrack, listLibraryTracks, type LibraryTrack } from "../libraryCatalog.js";
 import { findByUsername } from "../members.js";
+import { getPlaylist, listPlaylistItems, listPlaylists } from "../playlists.js";
 import { albumId, artistId, groupAlbums, loadState, type UserState } from "./subsonic.js";
 
 export type NavidromeNativeAuth = (token: string) => Promise<string | null>;
@@ -113,7 +114,7 @@ function nativeSongJson(track: LibraryTrack, state: UserState): Record<string, u
     path: track.objectKey,
     hasCoverArt: false,
     trackNumber: track.trackNo ?? undefined,
-    discNumber: 1,
+    discNumber: track.discNo ?? 1,
     size: track.sizeBytes,
     suffix: ext,
     duration: track.durationSec ?? 0,
@@ -124,6 +125,9 @@ function nativeSongJson(track: LibraryTrack, state: UserState): Record<string, u
     playCount: play?.count ?? 0,
   };
   if (year !== undefined) item.year = year;
+  if (track.bitRate !== null) item.bitRate = track.bitRate;
+  if (track.sampleRate !== null) item.sampleRate = track.sampleRate;
+  if (track.channels !== null) item.channels = track.channels;
   if (starred) item.starredAt = starred;
   if (play?.last) item.playDate = play.last;
   if (rating) item.rating = rating;
@@ -208,9 +212,93 @@ export function registerNavidromeNative(app: Hono, deps: NavidromeNativeDeps): v
     return c.json(nativeSongJson(track, loadState(deps.db, member.id)));
   });
 
+  app.get("/music/api/artist", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    const tracks = listLibraryTracks(deps.db, member.id);
+    const state = loadState(deps.db, member.id);
+    const names = new Set<string>();
+    for (const t of tracks) { names.add(t.artist); names.add(t.albumArtist); }
+    const artists = [...names].map((name) => {
+      const own = tracks.filter((t) => t.artist === name || t.albumArtist === name);
+      const albums = new Set(own.map(albumId));
+      const cover = state.stars.get(artistId(name));
+      const item: Record<string, unknown> = {
+        id: artistId(name), name, albumCount: albums.size, songCount: own.length,
+        imageHash: null, createdAt: own.map((t) => t.addedAt).sort()[0],
+      };
+      // coverArtId computed by Navidrome mapper from id when imageHash/updatedAt are absent
+      if (cover) { item.starred = true; item.starredAt = cover; }
+      return item;
+    }).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    return c.json(artists);
+  });
+
+  app.get("/music/api/genre", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    const tracks = listLibraryTracks(deps.db, member.id);
+    const names = [...new Set(tracks.map((t) => t.genre).filter(Boolean))];
+    return c.json(names.map((name) => ({ id: createHash("sha256").update(name).digest("hex").slice(0, 16), name })));
+  });
+
   app.get("/music/api/playlist", async (c) => {
     const member = await authenticate(c);
     if (!member) return c.json({ error: "Unauthorized" }, 401);
-    return c.json([]);
+    const lists = listPlaylists(deps.db, member.id).map((pl) => nativePlaylistJson(deps.db, pl, member));
+    return c.json(lists);
   });
+
+  app.get("/music/api/playlist/:id", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    const pl = getPlaylist(deps.db, c.req.param("id") ?? "");
+    if (!pl || pl.memberId !== member.id) return c.json({ error: "Not found" }, 404);
+    return c.json(nativePlaylistJson(deps.db, pl, member));
+  });
+
+  app.get("/music/api/playlist/:id/tracks", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    const pl = getPlaylist(deps.db, c.req.param("id") ?? "");
+    if (!pl || pl.memberId !== member.id) return c.json({ error: "Not found" }, 404);
+    const state = loadState(deps.db, member.id);
+    const tracks = listPlaylistItems(deps.db, pl.id)
+      .map((item) => getLibraryTrack(deps.db, member.id, item.trackId))
+      .filter((t): t is LibraryTrack => Boolean(t))
+      .map((t) => nativeSongJson(t, state));
+    return c.json(tracks);
+  });
+
+  app.delete("/music/api/playlist/:id/image", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    const pl = getPlaylist(deps.db, c.req.param("id") ?? "");
+    if (!pl || pl.memberId !== member.id) return c.json({ error: "Not found" }, 404);
+    return c.body(null, 204);
+  });
+}
+
+function nativePlaylistJson(
+  db: DatabaseSync,
+  pl: { id: string; name: string; createdAt: string; updatedAt: string },
+  member: { id: string; username: string },
+): Record<string, unknown> {
+  const tracks = listPlaylistItems(db, pl.id)
+    .map((item) => getLibraryTrack(db, member.id, item.trackId))
+    .filter((t): t is LibraryTrack => Boolean(t));
+  return {
+    id: pl.id,
+    name: pl.name,
+    comment: "",
+    duration: Math.round(tracks.reduce((sum, t) => sum + (t.durationSec ?? 0), 0)),
+    size: tracks.reduce((sum, t) => sum + t.sizeBytes, 0),
+    songCount: tracks.length,
+    ownerName: member.username,
+    ownerId: member.id,
+    public: true,
+    createdAt: pl.createdAt,
+    updatedAt: pl.updatedAt,
+    imageAbsent: true,
+  };
 }

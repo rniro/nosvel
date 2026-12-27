@@ -85,7 +85,7 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - app DB: `/data/app.db`
 - アバター: app DBディレクトリ配下の `avatars`
 - ステージング: `/data/uploads`
-- 音源: B2オブジェクト（正本）。`/srv/music/member/<uuid>/music` は旧ローカルファイル削除済み（空ディレクトリのみ）
+- 音源: B2オブジェクト（正本）。`/srv/music/member/<uuid>/music` は旧ローカルファイル削除済み（空ディレクトリのみ）。`library_tracks` には日付・ジャンル・曲番号・ディスク番号・ビットレート・サンプルレート・チャンネル数を保持する
 - 処理済み共有ディレクトリ: `/processed`（ホストは `./data/app/processed`）
 - キャッシュ: `MUSIC_CACHE_DIR`（既定 `/data/cache`、既定容量700MB）
 - B2正本メタデータ: app DBの `library_tracks`（`object_key` / `size_bytes` / `sha256` / 論理削除）と `track_cache`
@@ -126,7 +126,7 @@ Compose 定義は `infra/compose/docker-compose.yml` にある。app と process
 - `/share/library`はメンバーのライブラリだけを検索
 - 曲ストリームURLは短命の署名トークンで保護
 - Navic等のSubsonicクライアントは `/music/rest/*` を利用する。`u/t/s`（または`p`）をNavidromeの `/rest/ping` で検証し、`library_tracks` をメンバーIDで絞って返す。`stream` はB2キャッシュのRange配信を使う
-- Subsonic互換APIはアルバム一覧・アルバム・曲・アーティスト・検索・ジャンル・歌詞・ストリーム・カバーアート・プレイリスト・星評価・再生履歴に対応する。既存のNavidrome接続タイプのNavic向けに `/music/api/album`・`/music/api/song` のネイティブAPI互換も提供し、認証トークンはNavidromeの `/api/user/<uid>` で検証する。カバーアートはB2キャッシュからffmpegで埋め込み画像を抽出しメモリにキャッシュする。星評価は`subsonic_stars`、評価は`subsonic_ratings`、再生履歴は`subsonic_play_history`に会員ごとに保存する
+- Subsonic互換APIはアルバム一覧・アルバム・曲・アーティスト・検索・ジャンル・歌詞（LRC同期タイムスタンプ対応）・ストリーム・カバーアート・プレイリスト・星評価・評価・再生履歴・ブックマーク・再生キュー・再生位置・ラジオ局・パスワード変更に対応する。既存のNavidrome接続タイプのNavic向けに `/music/api/album`・`/music/api/song`・`/music/api/artist`・`/music/api/genre`・`/music/api/playlist` のネイティブAPI互換も提供し、認証トークンはNavidromeの `/api/user/<uid>` で検証する。カバーアートはB2キャッシュからffmpegで埋め込み画像を抽出しメモリにキャッシュする。星評価は`subsonic_stars`、評価は`subsonic_ratings`、再生履歴は`subsonic_play_history`に会員ごとに保存する
 
 Navidromeの管理者アカウントは認証管理用。一般メンバーの音源アクセスはapp側の`memberId`検査とB2オブジェクトキーで分離する。Navidromeの通常ユーザーは本人の旧ライブラリにだけ割り当てられているが、現在そのカタログは空。
 
@@ -167,6 +167,6 @@ edge がアプリ実行・公開側の nginx リバースプロキシ・TLS終�
 - 実行中ジョブの即時中断は未実装
 - 重複整理は確認画面・手動選択が未実装
 - メタデータやジャケットの手動編集は未実装
-- バックアップ復元訓練は手動実施（2026-12-26にローカル・B2から復元成功）。定期化は未実施
+- バックアップ復元訓練は月次systemdタイマー（`music-restore-drill.timer`）で実行する
 - Navidromeは認証基盤として残しており、登録時に空のNavidromeライブラリも作成される
 - 旧 `/srv/music` ディレクトリとcomposeマウントは互換のため残るが音源ファイルは削除済み

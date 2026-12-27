@@ -18,12 +18,15 @@ function setup(coverArt?: (memberId: string, trackId: string) => Promise<{ mime:
     album: "Album",
     date: "2020-01-02",
     genre: "Pop",
+    bitRate: 128,
+    sampleRate: 44100,
+    channels: 2,
     mimeType: "audio/mp4",
     ext: ".m4a",
     sizeBytes: 100,
     sha256: "a".repeat(64),
   };
-  const t1 = createLibraryTrack(db, { ...base, id: "t1", title: "Song One", trackNo: 1, durationSec: 120, objectKey: "member/a/t1.m4a", lyrics: "[00:01]line one\nline two" });
+  const t1 = createLibraryTrack(db, { ...base, id: "t1", title: "Song One", trackNo: 1, durationSec: 120, objectKey: "member/a/t1.m4a", lyrics: "[00:01.00]line one\n[00:02.50]line two" });
   const t2 = createLibraryTrack(db, { ...base, id: "t2", title: "Song Two", trackNo: 2, durationSec: 60, objectKey: "member/a/t2.m4a" });
   const other = createLibraryTrack(db, { ...base, id: "b1", memberId: bob.id, title: "Bob Song", objectKey: "member/b/b1.m4a" });
   const library = {
@@ -43,7 +46,7 @@ function setup(coverArt?: (memberId: string, trackId: string) => Promise<{ mime:
   const app = new Hono();
   const verify = vi.fn(async (input: { username: string; token?: string; salt?: string; password?: string }) =>
     (input.username === "alice" || input.username === "bob") && (input.token === "tok" || input.password === "pw"));
-  registerSubsonic(app, { db, library, verifyCredentials: verify, ...(coverArt ? { coverArt } : {}) });
+  registerSubsonic(app, { db, library, verifyCredentials: verify, setNavidromePassword: async () => {}, ...(coverArt ? { coverArt } : {}) });
   const q = (user: string, extra: Record<string, string> = {}) =>
     new URLSearchParams({ u: user, t: "tok", s: "salt", v: "1.16.1", c: "test", f: "json", ...extra }).toString();
   const getJson = async (endpoint: string, user = "alice", extra: Record<string, string> = {}) => {
@@ -95,6 +98,7 @@ describe("subsonic compatibility API", () => {
     expect(detail["subsonic-response"].album.song.map((s: any) => s.id)).toEqual(["t1", "t2"]);
     expect(detail["subsonic-response"].album.song[0]).toMatchObject({
       title: "Song One", artist: "Artist", album: "Album", track: 1, duration: 120, suffix: "m4a", contentType: "audio/mp4", size: 100,
+      bitRate: 128, samplingRate: 44100, channelCount: 2,
     });
 
     const song = await getJson("getSong", "alice", { id: t1.id });
@@ -111,8 +115,9 @@ describe("subsonic compatibility API", () => {
     expect(search["subsonic-response"].searchResult3.song.map((s: any) => s.id)).toEqual(["t2"]);
 
     const lyrics = await getJson("getLyricsBySongId", "alice", { id: t1.id });
+    expect(lyrics["subsonic-response"].lyricsList.structuredLyrics[0].synced).toBe(true);
     expect(lyrics["subsonic-response"].lyricsList.structuredLyrics[0].line).toEqual([
-      { value: "[00:01]line one" }, { value: "line two" },
+      { start: 1000, value: "line one" }, { start: 2500, value: "line two" },
     ]);
   });
 
@@ -214,8 +219,38 @@ describe("subsonic compatibility API", () => {
     expect(nativeRes.status).toBe(200);
     expect(nativeRes.headers.get("content-type")).toBe("image/jpeg");
     const cross = await app.request(`/music/rest/getCoverArt.view?${q("bob", { id: t1.id })}`);
-    const crossJson = (await cross.json()) as any;
-    expect(crossJson["subsonic-response"].error.code).toBe(70);
+    expect(cross.status).toBe(200);
+    expect(cross.headers.get("content-type")).toBe("image/png");
+    expect(calls.every((c) => c.startsWith(alice.id + ":"))).toBe(true);
+  });
+
+  it("supports bookmarks, play queue, radio stations, playback position and password change", async () => {
+    const { app, getJson } = setup();
+    const base = [["u", "alice"], ["t", "tok"], ["s", "salt"], ["v", "1.16.1"], ["c", "test"], ["f", "json"]];
+    const req = async (endpoint: string, pairs: [string, string][] = []) =>
+      (await (await app.request(`/music/rest/${endpoint}.view?${new URLSearchParams([...base, ...pairs]).toString()}`)).json()) as any;
+    await req("createBookmark", [["id", "t1"], ["position", "1500"], ["comment", "resume"]]);
+    const marks = await req("getBookmarks");
+    expect(marks["subsonic-response"].bookmarks.bookmark[0]).toMatchObject({ position: 1500, comment: "resume", entry: { id: "t1" } });
+    await req("deleteBookmark", [["id", "t1"]]);
+    expect((await req("getBookmarks"))["subsonic-response"].bookmarks.bookmark).toEqual([]);
+
+    await req("savePlayQueue", [["id", "t1"], ["id", "t2"], ["current", "t1"], ["position", "500"]]);
+    const queue = (await req("getPlayQueue"))["subsonic-response"].playQueue;
+    expect(queue).toMatchObject({ currentId: "t1", position: 500 });
+    expect(queue.entry.map((s: any) => s.id)).toEqual(["t1", "t2"]);
+
+    await req("createInternetRadioStation", [["name", "Test Radio"], ["streamUrl", "https://radio.example/stream"]]);
+    const radios = await req("getInternetRadioStations");
+    expect(radios["subsonic-response"].internetRadioStations.internetRadioStation[0].name).toBe("Test Radio");
+
+    await req("reportPlayback", [["mediaId", "t1"], ["positionMs", "4000"], ["state", "paused"]]);
+    expect((await getJson("getSong", "alice", { id: "t1" }))["subsonic-response"].song.bookmarkPosition).toBe(4);
+
+    const pw = await req("changePassword", [["username", "alice"], ["password", "newpassword123"]]);
+    expect(pw["subsonic-response"].status).toBe("ok");
+    const badPw = await req("changePassword", [["username", "bob"], ["password", "newpassword123"]]);
+    expect(badPw["subsonic-response"].error.code).toBe(70);
   });
 });
 

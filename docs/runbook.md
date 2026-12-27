@@ -261,9 +261,9 @@ ssh edge 'sudo docker compose -f /opt/music-community/infra/compose/docker-compo
 - サーバーURL: `https://nosvel.example.com/music`
 - ユーザー名・パスワード: Nosvelのログイン情報と同じ
 - nginxが `/music/rest/` と `/music/api/` をappの8081へ転送する
-- 既存のNavidrome接続タイプのアカウントでも動くよう `/music/api/album`・`/music/api/song` をappが提供する（認証はNavidromeの `/api/user/<uid>` で確認）
+- 既存のNavidrome接続タイプのアカウントでも動くよう `/music/api/album`・`/music/api/song`・`/music/api/artist`・`/music/api/genre`・`/music/api/playlist` をappが提供する（認証はNavidromeの `/api/user/<uid>` で確認）
 - 音源はB2正本＋LRUキャッシュから配信し、Navidromeには保存しない
-- 対応: ping、アルバム一覧、アルバム、曲、アーティスト、検索、ジャンル、歌詞、ストリーム（Range）、カバーアート、プレイリスト、星評価、再生履歴
+- 対応: ping、アルバム一覧、アルバム、曲、アーティスト、検索、ジャンル、歌詞（同期タイムスタンプ）、ストリーム（Range）、カバーアート、プレイリスト、星評価、評価、再生履歴、ブックマーク、再生キュー、再生位置、ラジオ局、パスワード変更
 - カバーアートはB2キャッシュからffmpegで抽出し、`MUSIC_CACHE_DIR/covers` にJPEGを永続キャッシュする。画像なし曲は`.none`で記録し再抽出を避ける
 - プレイリストは既存の`playlists`/`playlist_items`へ保存する。曲は`added_tracks`へメタデータを複製して関連付ける
 - 星評価は`subsonic_stars`、評価は`subsonic_ratings`、再生履歴は`subsonic_play_history`へ会員ごとに保存する
@@ -310,7 +310,9 @@ ssh edge 'sudo journalctl -u music-backup.service -u backup-b2-upload.service --
 4. `sudo /opt/music-community/infra/scripts/restore-drill.sh <取得したbackup> <一時出力先>` を実行
 5. 一時出力先の `app.db` / `navidrome.db` で `PRAGMA integrity_check` と件数を確認し、一時ファイルを削除
 
-2026-12-26にローカルバックアップとB2から取得したバックアップの両方で復元を確認済み。秘密鍵が失われると復号できないため、鍵の控えはサーバー外にも保持する。
+2026-12-26にローカルバックアップとB2から取得したバックアップの両方で復元を確認済み。
+
+月次復元訓練: `music-restore-drill.timer` が毎月15日05:00に最新のローカルバックアップを一時ディレクトリへ復元し、`PRAGMA integrity_check` を実行して削除する。手動実行は `sudo systemctl start music-restore-drill.service`。秘密鍵が失われると復号できないため、鍵の控えはサーバー外にも保持する。
 
 ## 障害対応
 

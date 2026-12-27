@@ -9,6 +9,16 @@ import type { TrackCache } from "./trackCache.js";
 export type CoverArt = { mime: string; data: Uint8Array };
 export type CoverArtProvider = (memberId: string, trackId: string) => Promise<CoverArt | null>;
 
+export function deleteCoverArt(cacheDir: string, trackId: string): void {
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(trackId)) return;
+  const root = resolve(cacheDir, "covers");
+  for (const ext of [".jpg", ".none"]) {
+    const file = resolve(root, `${trackId}${ext}`);
+    if (!file.startsWith(root + sep)) continue;
+    try { rmSync(file, { force: true }); } catch {}
+  }
+}
+
 export function createCoverArtProvider(deps: {
   db: DatabaseSync;
   cache: Pick<TrackCache, "ensureCached">;

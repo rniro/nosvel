@@ -1,0 +1,9 @@
+[Unit]
+Description=Monthly restore drill for Nosvel backups
+
+[Timer]
+OnCalendar=*-*-15 05:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

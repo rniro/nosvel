@@ -31,6 +31,18 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
     return c.redirect("/share/add?uploaded=1", 303);
   }));
 
+  app.get("/share/library/cover/:id", authed(current, async (c, member) => {
+    const id = c.req.param("id")!;
+    if (!deps.coverArt || !deps.library?.song) return c.text("Not found", 404);
+    const song = await deps.library.song(member.id, id).catch(() => null);
+    if (!song) return c.text("Not found", 404);
+    const art = await deps.coverArt(member.id, id).catch(() => null);
+    if (!art) return c.text("Not found", 404);
+    return new Response(new Uint8Array(art.data), {
+      headers: { "content-type": art.mime, "cache-control": "private, max-age=86400" },
+    });
+  }));
+
   app.get("/share/library/song/:id", authed(current, async (c, member) => {
     if (!deps.library?.song) return c.html(page("曲の詳細", '<p class="msg">曲の詳細は利用できません。</p>'), 503);
     let song: Awaited<ReturnType<NonNullable<NonNullable<PortalDeps["library"]>["song"]>>> = null;
@@ -102,7 +114,7 @@ ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞フ
     for (const a of albums) if (hit(a.artist)) artistMap.set(a.artist, (artistMap.get(a.artist) ?? 0) + 1);
     const artists = [...artistMap.entries()].map(([name, n]) => `<li>${esc(name)}（${n}アルバム）</li>`).join("");
     const albumHtml = fa.length ? `<ul>${albumPage.map((a) => `<li>${esc(a.artist)} — ${esc(a.name)}${a.songCount ? `（${a.songCount}曲）` : ""}</li>`).join("")}</ul>` : '<p class="hint">該当するアルバムはありません。</p>';
-    const songHtml = fs.length ? `<p class="hint">${fs.length} 曲</p><ul>${songPage.map((s) => `<li>${esc(s.artist)} — <a href="/share/library/song/${esc(s.id)}">${esc(s.title)}</a> / ${esc(s.album)} <form method="post" action="/share/library/delete" class="inline"><input type="hidden" name="songId" value="${esc(s.id)}"><button type="submit">削除</button></form></li>`).join("")}</ul>${songPager}` : '<p class="hint">該当する曲はありません。</p>';
+    const songHtml = fs.length ? `<p class="hint">${fs.length} 曲</p><ul>${songPage.map((s) => `<li><img src="/share/library/cover/${esc(s.id)}" alt="" width="40" height="40" loading="lazy"> ${esc(s.artist)} — <a href="/share/library/song/${esc(s.id)}">${esc(s.title)}</a> / ${esc(s.album)} <form method="post" action="/share/library/delete" class="inline"><input type="hidden" name="songId" value="${esc(s.id)}"><button type="submit">削除</button></form></li>`).join("")}</ul>${songPager}` : '<p class="hint">該当する曲はありません。</p>';
     const normTrack = (v: string) => v.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
     const dupMap = new Map<string, typeof songs>();
     for (const s of songs) {

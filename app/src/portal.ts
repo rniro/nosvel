@@ -109,6 +109,7 @@ export function createPortalApp(deps: PortalDeps): Hono {
   registerSubsonic(app, {
     db: deps.db,
     verifyCredentials: deps.subsonicAuth ?? (async () => false),
+    setNavidromePassword: deps.setPassword,
     ...(deps.library?.stream ? { library: { stream: deps.library.stream } } : {}),
     ...(deps.coverArt ? { coverArt: deps.coverArt } : {}),
   });

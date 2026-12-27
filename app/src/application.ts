@@ -13,7 +13,7 @@ import { memberMediaRoot, remainingMemberQuota } from "./memberMedia.js";
 import { createB2ObjectStorage } from "./objectStorage.js";
 import { createTrackCache } from "./trackCache.js";
 import { createCloudIngest, createCloudMemberLibrary, remainingLibraryQuota } from "./cloudLibrary.js";
-import { createCoverArtProvider } from "./coverArt.js";
+import { createCoverArtProvider, deleteCoverArt } from "./coverArt.js";
 import { createMemberAccount } from "./memberAccount.js";
 import { createMemberRegistration } from "./memberRegistration.js";
 import { createMemberNotifier } from "./notifications.js";
@@ -77,7 +77,7 @@ const cloud = config.b2S3Endpoint && config.b2S3Region && config.b2S3Bucket
       return {
         storage,
         cache,
-        library: createCloudMemberLibrary({ db, storage, cache }),
+        library: createCloudMemberLibrary({ db, storage, cache, deleteCover: (trackId) => deleteCoverArt(config.musicCacheDir, trackId) }),
         ingest: createCloudIngest({ db, storage, processedDir: config.processedDir }),
         coverArt: createCoverArtProvider({ db, cache, cacheDir: config.musicCacheDir }),
         remainingQuota: (memberId: string) => remainingLibraryQuota(db, memberId),

@@ -18,6 +18,10 @@ export type LegacyTrackMeta = {
   date?: string | null;
   genre?: string | null;
   trackNo?: number | null;
+  discNo?: number | null;
+  bitRate?: number | null;
+  sampleRate?: number | null;
+  channels?: number | null;
   durationSec?: number | null;
   hasArt?: boolean;
   hasLyrics?: boolean;
@@ -202,6 +206,10 @@ export async function migrateLegacyLibrary(
             date: meta?.date ?? "",
             genre: meta?.genre ?? "",
             trackNo: typeof meta?.trackNo === "number" && Number.isFinite(meta.trackNo) ? meta.trackNo : null,
+            discNo: typeof meta?.discNo === "number" && Number.isFinite(meta.discNo) ? meta.discNo : null,
+            bitRate: typeof meta?.bitRate === "number" && Number.isFinite(meta.bitRate) ? meta.bitRate : null,
+            sampleRate: typeof meta?.sampleRate === "number" && Number.isFinite(meta.sampleRate) ? meta.sampleRate : null,
+            channels: typeof meta?.channels === "number" && Number.isFinite(meta.channels) ? meta.channels : null,
             durationSec: typeof meta?.durationSec === "number" && Number.isFinite(meta.durationSec) ? meta.durationSec : null,
             hasArt: Boolean(meta?.hasArt),
             hasLyrics,

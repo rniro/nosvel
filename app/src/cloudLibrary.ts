@@ -83,6 +83,7 @@ export function createCloudMemberLibrary(deps: {
   db: DatabaseSync;
   storage: Pick<TrackObjectStorage, "remove">;
   cache: Pick<TrackCache, "ensureCached" | "removeTrack">;
+  deleteCover?: (trackId: string) => void;
 }): CloudMemberLibrary {
   const { db, storage, cache } = deps;
   return {
@@ -123,6 +124,7 @@ export function createCloudMemberLibrary(deps: {
       if (!track) return false;
       await storage.remove(track.objectKey);
       await cache.removeTrack(track.id);
+      try { deps.deleteCover?.(track.id); } catch {}
       return deleteLibraryTrack(db, memberId, track.id);
     },
     async deleteMemberData(memberId) {
@@ -132,6 +134,7 @@ export function createCloudMemberLibrary(deps: {
       for (const row of rows) {
         await storage.remove(row.object_key);
         await cache.removeTrack(row.id);
+        try { deps.deleteCover?.(row.id); } catch {}
       }
     },
   };

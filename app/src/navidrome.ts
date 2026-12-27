@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 export type NavidromeAlbum = { id: string; libraryId: number; name: string; artist: string; songCount?: number };
-export type NavidromeSong = { id: string; libraryId: number; title: string; artist: string; album: string; path: string; duration?: number };
+export type NavidromeSong = { id: string; libraryId: number; title: string; artist: string; album: string; path: string; duration?: number; albumArtist?: string; date?: string; genre?: string; trackNo?: number; discNo?: number; bitRate?: number; sampleRate?: number; channels?: number; hasArt?: boolean };
 export type NavidromeLibrary = { id: number; path: string };
 
 export type NavidromeAdmin = {
@@ -160,6 +160,15 @@ export function createNavidromeAdmin(opts: {
         album: String(s.album ?? ""),
         path: String(s.path ?? ""),
         ...(typeof s.duration === "number" ? { duration: s.duration } : {}),
+        ...(typeof s.albumArtist === "string" ? { albumArtist: s.albumArtist } : {}),
+        ...(typeof s.date === "string" ? { date: s.date } : {}),
+        ...(typeof s.genre === "string" ? { genre: s.genre } : {}),
+        ...(typeof s.trackNumber === "number" ? { trackNo: s.trackNumber } : {}),
+        ...(typeof s.discNumber === "number" ? { discNo: s.discNumber } : {}),
+        ...(typeof s.bitRate === "number" ? { bitRate: s.bitRate } : {}),
+        ...(typeof s.sampleRate === "number" ? { sampleRate: s.sampleRate } : {}),
+        ...(typeof s.channels === "number" ? { channels: s.channels } : {}),
+        ...(typeof s.hasCoverArt === "boolean" ? { hasArt: s.hasCoverArt } : {}),
       }));
     },
     async deleteUser(userId: string) {

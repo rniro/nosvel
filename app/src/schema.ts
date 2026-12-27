@@ -175,7 +175,11 @@ export function migrate(db: DatabaseSync): void {
       date TEXT,
       genre TEXT,
       track_no INTEGER,
+      disc_no INTEGER,
       duration_sec REAL,
+      bit_rate INTEGER,
+      sample_rate INTEGER,
+      channels INTEGER,
       has_art INTEGER NOT NULL DEFAULT 0,
       has_lyrics INTEGER NOT NULL DEFAULT 0,
       lyrics TEXT NOT NULL DEFAULT '',
@@ -316,12 +320,52 @@ export function migrate(db: DatabaseSync): void {
       played_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_subsonic_play_history_member ON subsonic_play_history(member_id, track_id, played_at DESC);
+    CREATE TABLE IF NOT EXISTS subsonic_bookmarks (
+      member_id TEXT NOT NULL REFERENCES members(id),
+      track_id TEXT NOT NULL REFERENCES library_tracks(id),
+      position_ms INTEGER NOT NULL,
+      comment TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (member_id, track_id)
+    );
+    CREATE TABLE IF NOT EXISTS subsonic_playback_positions (
+      member_id TEXT NOT NULL REFERENCES members(id),
+      track_id TEXT NOT NULL REFERENCES library_tracks(id),
+      position_ms INTEGER NOT NULL,
+      state TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (member_id, track_id)
+    );
+    CREATE TABLE IF NOT EXISTS subsonic_play_queue (
+      member_id TEXT PRIMARY KEY REFERENCES members(id),
+      current_id TEXT NOT NULL DEFAULT '',
+      position_ms INTEGER NOT NULL DEFAULT 0,
+      entry_ids TEXT NOT NULL DEFAULT '[]',
+      changed_at TEXT NOT NULL,
+      changed_by TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS subsonic_radio_stations (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL REFERENCES members(id),
+      name TEXT NOT NULL,
+      stream_url TEXT NOT NULL,
+      homepage_url TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_subsonic_bookmarks_member ON subsonic_bookmarks(member_id);
+    CREATE INDEX IF NOT EXISTS idx_subsonic_radio_member ON subsonic_radio_stations(member_id);
     INSERT OR IGNORE INTO added_tracks (id, member_id, job_id, url, title, artist, album, has_art, has_lyrics, added_at)
       SELECT i.id, j.member_id, i.job_id, i.url, COALESCE(i.title, ''), COALESCE(i.artist, ''), COALESCE(i.album, ''),
         i.has_art, i.has_lyrics, COALESCE(i.added_at, j.finished_at, j.created_at)
       FROM download_items i JOIN download_jobs j ON j.id = i.job_id
       WHERE i.status = 'done';
   `);
+  ensureColumn(db, "library_tracks", "bit_rate", "INTEGER");
+  ensureColumn(db, "library_tracks", "sample_rate", "INTEGER");
+  ensureColumn(db, "library_tracks", "channels", "INTEGER");
+  ensureColumn(db, "library_tracks", "disc_no", "INTEGER");
 }
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {

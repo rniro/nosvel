@@ -48,6 +48,15 @@ try {
     title: song.title,
     artist: song.artist,
     album: song.album,
+    albumArtist: song.albumArtist ?? null,
+    date: song.date ?? "",
+    genre: song.genre ?? "",
+    trackNo: song.trackNo ?? null,
+    discNo: song.discNo ?? null,
+    hasArt: Boolean(song.hasArt),
+    bitRate: song.bitRate ?? null,
+    sampleRate: song.sampleRate ?? null,
+    channels: song.channels ?? null,
     durationSec: typeof song.duration === "number" && Number.isFinite(song.duration) ? song.duration : null,
   }));
 } catch (err) {

@@ -1,0 +1,8 @@
+[Unit]
+Description=Restore drill for latest encrypted Nosvel backup
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/music-community/infra/scripts/restore-drill-latest.sh
+Nice=15

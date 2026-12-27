@@ -11,7 +11,11 @@ export type LibraryTrack = {
   date: string;
   genre: string;
   trackNo: number | null;
+  discNo: number | null;
   durationSec: number | null;
+  bitRate: number | null;
+  sampleRate: number | null;
+  channels: number | null;
   hasArt: boolean;
   hasLyrics: boolean;
   lyrics: string;
@@ -35,7 +39,11 @@ export type LibraryTrackInput = {
   date?: string | null;
   genre?: string | null;
   trackNo?: number | null;
+  discNo?: number | null;
   durationSec?: number | null;
+  bitRate?: number | null;
+  sampleRate?: number | null;
+  channels?: number | null;
   hasArt?: boolean;
   hasLyrics?: boolean;
   lyrics?: string;
@@ -58,7 +66,11 @@ type TrackRow = {
   date: string | null;
   genre: string | null;
   track_no: number | null;
+  disc_no: number | null;
   duration_sec: number | null;
+  bit_rate: number | null;
+  sample_rate: number | null;
+  channels: number | null;
   has_art: number;
   has_lyrics: number;
   lyrics: string | null;
@@ -83,7 +95,11 @@ function toTrack(row: TrackRow): LibraryTrack {
     date: row.date ?? "",
     genre: row.genre ?? "",
     trackNo: row.track_no === null ? null : Number(row.track_no),
+    discNo: row.disc_no === null || row.disc_no === undefined ? null : Number(row.disc_no),
     durationSec: row.duration_sec === null ? null : Number(row.duration_sec),
+    bitRate: row.bit_rate === null || row.bit_rate === undefined ? null : Number(row.bit_rate),
+    sampleRate: row.sample_rate === null || row.sample_rate === undefined ? null : Number(row.sample_rate),
+    channels: row.channels === null || row.channels === undefined ? null : Number(row.channels),
     hasArt: Number(row.has_art) === 1,
     hasLyrics: Number(row.has_lyrics) === 1,
     lyrics: row.lyrics ?? "",
@@ -98,7 +114,7 @@ function toTrack(row: TrackRow): LibraryTrack {
   };
 }
 
-const COLUMNS = "id, member_id, title, artist, album, album_artist, date, genre, track_no, duration_sec, has_art, has_lyrics, lyrics, ext, mime_type, object_key, size_bytes, sha256, added_at, updated_at, deleted_at";
+const COLUMNS = "id, member_id, title, artist, album, album_artist, date, genre, track_no, disc_no, duration_sec, bit_rate, sample_rate, channels, has_art, has_lyrics, lyrics, ext, mime_type, object_key, size_bytes, sha256, added_at, updated_at, deleted_at";
 
 export function createLibraryTrack(db: DatabaseSync, input: LibraryTrackInput): LibraryTrack {
   if (!Number.isFinite(input.sizeBytes) || input.sizeBytes <= 0) throw new Error("invalid track size");
@@ -108,7 +124,7 @@ export function createLibraryTrack(db: DatabaseSync, input: LibraryTrackInput): 
   const id = input.id ?? randomUUID();
   const albumArtist = input.albumArtist?.trim() || input.artist;
   db.prepare(
-    `INSERT INTO library_tracks (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO library_tracks (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.memberId,
@@ -119,7 +135,11 @@ export function createLibraryTrack(db: DatabaseSync, input: LibraryTrackInput): 
     input.date ?? "",
     input.genre ?? "",
     input.trackNo ?? null,
+    input.discNo ?? null,
     input.durationSec ?? null,
+    input.bitRate ?? null,
+    input.sampleRate ?? null,
+    input.channels ?? null,
     input.hasArt ? 1 : 0,
     input.hasLyrics ? 1 : 0,
     input.lyrics ?? "",

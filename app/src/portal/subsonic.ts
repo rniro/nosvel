@@ -1,8 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { Context, Hono } from "hono";
 import type { DatabaseSync } from "node:sqlite";
 import { getLibraryTrack, listLibraryTracks, type LibraryTrack } from "../libraryCatalog.js";
-import { findByUsername } from "../members.js";
+import { findByUsername, revokeMemberSessions } from "../members.js";
 import {
   addPlaylistItem,
   createPlaylist,
@@ -33,6 +35,7 @@ export type SubsonicDeps = {
   library?: SubsonicLibrary;
   coverArt?: CoverArtProvider;
   verifyCredentials: SubsonicAuthVerifier;
+  setNavidromePassword?: (navidromeUserId: string, password: string) => Promise<void>;
 };
 
 const API_VERSION = "1.16.1";
@@ -43,10 +46,11 @@ export type UserState = {
   stars: Map<string, string>;
   ratings: Map<string, number>;
   plays: Map<string, { count: number; last: string }>;
+  positions: Map<string, number>;
 };
 
 function emptyState(): UserState {
-  return { stars: new Map(), ratings: new Map(), plays: new Map() };
+  return { stars: new Map(), ratings: new Map(), plays: new Map(), positions: new Map() };
 }
 
 export function loadState(db: DatabaseSync, memberId: string): UserState {
@@ -59,6 +63,8 @@ export function loadState(db: DatabaseSync, memberId: string): UserState {
     "SELECT track_id, COUNT(*) AS count, MAX(played_at) AS last FROM subsonic_play_history WHERE member_id = ? GROUP BY track_id",
   ).all(memberId) as { track_id: string; count: number; last: string }[];
   for (const row of plays) state.plays.set(row.track_id, { count: Number(row.count), last: row.last });
+  const positions = db.prepare("SELECT track_id, position_ms FROM subsonic_playback_positions WHERE member_id = ?").all(memberId) as { track_id: string; position_ms: number }[];
+  for (const row of positions) state.positions.set(row.track_id, Number(row.position_ms));
   return state;
 }
 
@@ -139,7 +145,7 @@ function songJson(track: LibraryTrack, state: UserState = emptyState()): Record<
     album: track.album,
     albumId: albumId(track),
     parent: "lib",
-    discNumber: 1,
+    discNumber: track.discNo ?? 1,
     duration: Math.round(track.durationSec ?? 0),
     playCount: state.plays.get(track.id)?.count ?? 0,
     size: track.sizeBytes,
@@ -151,6 +157,9 @@ function songJson(track: LibraryTrack, state: UserState = emptyState()): Record<
   };
   if (track.trackNo !== null) song.track = track.trackNo;
   if (year !== undefined) song.year = year;
+  if (track.bitRate !== null) song.bitRate = track.bitRate;
+  if (track.sampleRate !== null) song.samplingRate = track.sampleRate;
+  if (track.channels !== null) song.channelCount = track.channels;
   if (track.genre) {
     song.genre = track.genre;
     song.genres = [track.genre];
@@ -161,6 +170,8 @@ function songJson(track: LibraryTrack, state: UserState = emptyState()): Record<
   if (starred) song.starred = starred;
   const rating = state.ratings.get(track.id);
   if (rating) song.userRating = rating;
+  const pos = state.positions.get(track.id);
+  if (pos && pos > 0) song.bookmarkPosition = Math.round(pos / 1000);
   return song;
 }
 
@@ -272,6 +283,52 @@ function queryNumber(value: string | undefined, fallback: number, max: number): 
   return Math.max(0, Math.min(max, Math.floor(n)));
 }
 
+export function parseLyrics(raw: string): { synced: boolean; lines: { start?: number; value: string }[] } {
+  const entries: { start: number; value: string }[] = [];
+  const plain: string[] = [];
+  const tagRe = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+  for (const line of raw.split(/\r?\n/)) {
+    if (/^\[[a-zA-Z]+:/.test(line.trim())) continue;
+    const tags = [...line.matchAll(tagRe)];
+    if (!tags.length) {
+      const value = line.trim();
+      if (value) plain.push(value);
+      continue;
+    }
+    const value = line.replace(tagRe, "").trim();
+    for (const tag of tags) {
+      const minutes = Number(tag[1]);
+      const seconds = Number(tag[2]);
+      const fraction = tag[3] ? Number(tag[3].padEnd(3, "0").slice(0, 3)) : 0;
+      entries.push({ start: minutes * 60_000 + seconds * 1000 + fraction, value });
+    }
+  }
+  if (entries.length) {
+    entries.sort((a, b) => a.start - b.start);
+    return { synced: true, lines: entries };
+  }
+  return { synced: false, lines: plain.map((value) => ({ value })) };
+}
+
+let fallbackCoverBytes: Uint8Array | null = null;
+function fallbackCover(): Uint8Array {
+  if (!fallbackCoverBytes) {
+    try {
+      fallbackCoverBytes = new Uint8Array(readFileSync(fileURLToPath(new URL("../../public/icon-192.png", import.meta.url))));
+    } catch {
+      fallbackCoverBytes = new Uint8Array();
+    }
+  }
+  return fallbackCoverBytes;
+}
+
+function fallbackCoverResponse(): Response {
+  return new Response(new Uint8Array(fallbackCover()), {
+    status: 200,
+    headers: { "content-type": "image/png", "cache-control": "private, max-age=300" },
+  });
+}
+
 export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
   app.all("/music/rest/:endpoint", async (c: Context) => {
     const endpoint = (c.req.param("endpoint") ?? "").replace(/\.view$/i, "");
@@ -329,7 +386,39 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
 
     if (endpoint === "getChatMessages") return subsonicOk({ chatMessages: [] });
     if (endpoint === "getShares") return subsonicOk({ shares: [] });
-    if (endpoint === "getInternetRadioStations") return subsonicOk({ internetRadioStations: { internetRadioStation: [] } });
+    if (endpoint === "getInternetRadioStations") {
+      const rows = deps.db.prepare("SELECT id, name, stream_url, homepage_url FROM subsonic_radio_stations WHERE member_id = ? ORDER BY created_at ASC").all(member.id) as { id: string; name: string; stream_url: string; homepage_url: string }[];
+      return subsonicOk({
+        internetRadioStations: {
+          internetRadioStation: rows.map((r) => ({ id: r.id, name: r.name, streamUrl: r.stream_url, homepageUrl: r.homepage_url })),
+        },
+      });
+    }
+    if (endpoint === "createInternetRadioStation") {
+      const name = (q.name ?? "").trim();
+      const streamUrl = (q.streamUrl ?? "").trim();
+      if (!name || !streamUrl) return subsonicError(10, "Required parameter is missing");
+      const now = new Date().toISOString();
+      deps.db.prepare(
+        "INSERT INTO subsonic_radio_stations (id, member_id, name, stream_url, homepage_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).run(randomUUID(), member.id, name, streamUrl, q.homepageUrl ?? "", now, now);
+      return subsonicOk();
+    }
+    if (endpoint === "updateInternetRadioStation") {
+      const id = q.id;
+      if (!id) return subsonicError(10, "Required parameter is missing");
+      const res = deps.db.prepare(
+        "UPDATE subsonic_radio_stations SET name = ?, stream_url = ?, homepage_url = ?, updated_at = ? WHERE id = ? AND member_id = ?",
+      ).run((q.name ?? "").trim(), (q.streamUrl ?? "").trim(), q.homepageUrl ?? "", new Date().toISOString(), id, member.id);
+      if (Number(res.changes) !== 1) return subsonicError(70, "Requested data was not found");
+      return subsonicOk();
+    }
+    if (endpoint === "deleteInternetRadioStation") {
+      const id = q.id;
+      if (!id) return subsonicError(10, "Required parameter is missing");
+      deps.db.prepare("DELETE FROM subsonic_radio_stations WHERE id = ? AND member_id = ?").run(id, member.id);
+      return subsonicOk();
+    }
     if (endpoint === "getScanStatus" || endpoint === "startScan") {
       return subsonicOk({ scanStatus: { scanning: false, count: 0 } });
     }
@@ -337,15 +426,140 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     const tracks = listLibraryTracks(deps.db, member.id);
     const state = loadState(deps.db, member.id);
 
+    if (endpoint === "tokenInfo") return subsonicOk({ tokenInfo: { username: member.username } });
+    if (endpoint === "nowPlaying") return subsonicOk({ nowPlaying: { entry: [] } });
+    if (endpoint === "getMusicDirectory") {
+      const id = q.id ?? "1";
+      return subsonicOk({
+        directory: { id, name: "Nosvel", parent: null, starred: null, userRating: null, averageRating: null, playCount: 0, entry: [] },
+      });
+    }
+    if (endpoint === "getSongsByGenre") {
+      const genre = q.genre ?? "";
+      if (!genre) return subsonicError(10, "Required parameter is missing");
+      const count = queryNumber(q.count, 50, 500);
+      const offset = queryNumber(q.offset, 0, 1_000_000);
+      const songs = tracks.filter((t) => t.genre === genre).slice(offset, offset + count).map((t) => songJson(t, state));
+      return subsonicOk({ songsByGenre: { song: songs } });
+    }
+    if (endpoint === "getTopSongs") {
+      const artist = q.artist ?? "";
+      if (!artist) return subsonicError(10, "Required parameter is missing");
+      const count = queryNumber(q.count, 50, 500);
+      const songs = tracks
+        .filter((t) => t.artist === artist || t.albumArtist === artist)
+        .sort((a, b) => (state.plays.get(b.id)?.count ?? 0) - (state.plays.get(a.id)?.count ?? 0))
+        .slice(0, count)
+        .map((t) => songJson(t, state));
+      return subsonicOk({ topSongs: { song: songs } });
+    }
+    if (endpoint === "getBookmarks") {
+      const rows = deps.db.prepare(
+        "SELECT track_id, position_ms, comment, created_at, updated_at FROM subsonic_bookmarks WHERE member_id = ? ORDER BY updated_at DESC",
+      ).all(member.id) as { track_id: string; position_ms: number; comment: string; created_at: string; updated_at: string }[];
+      const bookmarks = rows.map((row) => {
+        const track = getLibraryTrack(deps.db, member.id, row.track_id);
+        return track ? {
+          position: Number(row.position_ms),
+          username: member.username,
+          comment: row.comment,
+          created: row.created_at,
+          changed: row.updated_at,
+          entry: songJson(track, state),
+        } : null;
+      }).filter(Boolean);
+      return subsonicOk({ bookmarks: { bookmark: bookmarks } });
+    }
+    if (endpoint === "createBookmark") {
+      const id = q.id;
+      const position = Number(q.position);
+      if (!id || !Number.isFinite(position) || position < 0) return subsonicError(10, "Required parameter is missing");
+      const track = getLibraryTrack(deps.db, member.id, id);
+      if (!track) return subsonicError(70, "Requested data was not found");
+      const now = new Date().toISOString();
+      deps.db.prepare(
+        "INSERT INTO subsonic_bookmarks (member_id, track_id, position_ms, comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(member_id, track_id) DO UPDATE SET position_ms = excluded.position_ms, comment = excluded.comment, updated_at = excluded.updated_at",
+      ).run(member.id, id, Math.round(position), q.comment ?? "", now, now);
+      return subsonicOk();
+    }
+    if (endpoint === "deleteBookmark") {
+      const id = q.id;
+      if (!id) return subsonicError(10, "Required parameter is missing");
+      deps.db.prepare("DELETE FROM subsonic_bookmarks WHERE member_id = ? AND track_id = ?").run(member.id, id);
+      return subsonicOk();
+    }
+    if (endpoint === "getPlayQueue" || endpoint === "getPlayQueueByIndex") {
+      const row = deps.db.prepare(
+        "SELECT current_id, position_ms, entry_ids, changed_at, changed_by FROM subsonic_play_queue WHERE member_id = ?",
+      ).get(member.id) as { current_id: string; position_ms: number; entry_ids: string; changed_at: string; changed_by: string } | undefined;
+      let ids: string[] = [];
+      if (row) {
+        try {
+          const parsed = JSON.parse(row.entry_ids);
+          if (Array.isArray(parsed)) ids = parsed.filter((v): v is string => typeof v === "string");
+        } catch {}
+      }
+      const entries = ids.map((id) => getLibraryTrack(deps.db, member.id, id)).filter((t): t is LibraryTrack => Boolean(t)).map((t) => songJson(t, state));
+      const queue = row ? {
+        currentId: row.current_id,
+        current: row.current_id,
+        position: Number(row.position_ms),
+        username: member.username,
+        changed: row.changed_at,
+        changedBy: row.changed_by,
+        entry: entries,
+      } : {
+        currentId: "",
+        current: "",
+        position: 0,
+        username: member.username,
+        changed: new Date(0).toISOString(),
+        changedBy: "nosvel",
+        entry: [],
+      };
+      return subsonicOk({ playQueue: queue });
+    }
+    if (endpoint === "savePlayQueue" || endpoint === "savePlayQueueByIndex") {
+      const ids = raw.getAll("id");
+      const current = q.current ?? q.currentId ?? "";
+      const position = Number(q.position ?? 0);
+      const now = new Date().toISOString();
+      deps.db.prepare(
+        "INSERT INTO subsonic_play_queue (member_id, current_id, position_ms, entry_ids, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(member_id) DO UPDATE SET current_id = excluded.current_id, position_ms = excluded.position_ms, entry_ids = excluded.entry_ids, changed_at = excluded.changed_at, changed_by = excluded.changed_by",
+      ).run(member.id, current, Number.isFinite(position) ? Math.round(position) : 0, JSON.stringify(ids), now, q.c ?? "nosvel");
+      return subsonicOk();
+    }
+    if (endpoint === "changePassword") {
+      const username = q.username ?? "";
+      const rawPw = q.password ?? "";
+      let password = rawPw;
+      if (rawPw.startsWith("enc:")) {
+        try { password = Buffer.from(rawPw.slice(4), "hex").toString("utf8"); } catch { return subsonicError(0, "Invalid password"); }
+      }
+      if (username !== member.username) return subsonicError(70, "Requested data was not found");
+      if (password.length < 8) return subsonicError(0, "Password must be at least 8 characters");
+      if (!deps.setNavidromePassword) return subsonicError(0, "Password change is unavailable");
+      try {
+        await deps.setNavidromePassword(member.navidromeUserId, password);
+        revokeMemberSessions(deps.db, member.id);
+        return subsonicOk();
+      } catch {
+        return subsonicError(0, "Password change failed");
+      }
+    }
+
     if (endpoint === "getCoverArt") {
       const id = q.id;
       if (!id) return subsonicError(10, "Required parameter is missing");
-      if (!deps.coverArt) return subsonicError(70, "Requested data was not found");
       let track: LibraryTrack | undefined;
       if (id.startsWith("al-")) {
         const candidate = id.slice(3);
         const group = groupAlbums(tracks).find((g) => candidate === g.id || candidate.startsWith(g.id + "_"));
         track = group?.tracks.find((t) => t.hasArt) ?? group?.tracks[0];
+      } else if (id.startsWith("ar-")) {
+        const candidate = id.slice(3);
+        const matches = tracks.filter((t) => artistId(t.artist) === candidate || artistId(t.albumArtist) === candidate);
+        track = matches.find((t) => t.hasArt) ?? matches[0];
       } else if (id.startsWith("alb_")) {
         const group = groupAlbums(tracks).find((g) => g.id === id);
         track = group?.tracks.find((t) => t.hasArt) ?? group?.tracks[0];
@@ -355,9 +569,9 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       } else {
         track = getLibraryTrack(deps.db, member.id, id) ?? undefined;
       }
-      if (!track) return subsonicError(70, "Requested data was not found");
+      if (!track || !deps.coverArt) return fallbackCoverResponse();
       const art = await deps.coverArt(member.id, track.id);
-      if (!art) return subsonicError(70, "Requested data was not found");
+      if (!art) return fallbackCoverResponse();
       return new Response(new Uint8Array(art.data), {
         status: 200,
         headers: { "content-type": art.mime, "cache-control": "private, max-age=86400" },
@@ -415,7 +629,16 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       return subsonicOk();
     }
 
-    if (endpoint === "reportPlayback") return subsonicOk();
+    if (endpoint === "reportPlayback") {
+      const mediaId = q.mediaId ?? q.id;
+      const position = Number(q.positionMs ?? q.position ?? 0);
+      if (mediaId && Number.isFinite(position) && getLibraryTrack(deps.db, member.id, mediaId)) {
+        deps.db.prepare(
+          "INSERT INTO subsonic_playback_positions (member_id, track_id, position_ms, state, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(member_id, track_id) DO UPDATE SET position_ms = excluded.position_ms, state = excluded.state, updated_at = excluded.updated_at",
+        ).run(member.id, mediaId, Math.max(0, Math.round(position)), q.state ?? "", new Date().toISOString());
+      }
+      return subsonicOk();
+    }
 
     if (endpoint === "getPlaylists") {
       const playlists = listPlaylists(deps.db, member.id).map((pl) => playlistJson(deps.db, pl, false, state, member.username, member.id));
@@ -661,14 +884,15 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       if (!id) return subsonicError(10, "Required parameter is missing");
       const track = getLibraryTrack(deps.db, member.id, id);
       if (!track) return subsonicError(70, "Requested data was not found");
+      const parsed = parseLyrics(track.lyrics);
       const structured = track.lyrics
         ? [{
             lang: "jpn",
-            synced: false,
+            synced: parsed.synced,
             displayArtist: track.artist,
             displayTitle: track.title,
             offset: 0,
-            line: track.lyrics.split(/\r?\n/).map((value) => ({ value })),
+            line: parsed.lines,
           }]
         : [];
       return subsonicOk({ lyricsList: { structuredLyrics: structured } });
