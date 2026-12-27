@@ -2,7 +2,17 @@ import type { Hono } from "hono";
 import { page, esc } from "./html.js";
 import { authed, type PortalContext, type PortalDeps } from "./context.js";
 import { findActiveById } from "../members.js";
-import { updateLibraryTrackGenre } from "../libraryCatalog.js";
+import {
+  getLibraryTrack,
+  listLibraryTracks,
+  updateLibraryTrackGenre,
+  updateLibraryTrackMetadata,
+} from "../libraryCatalog.js";
+import {
+  QUALITY_ISSUE_LABELS,
+  analyzeLibraryQuality,
+  fixTrackMetadata,
+} from "../libraryQuality.js";
 
 export function registerLibrary(app: Hono, ctx: PortalContext): void {
   const { deps, current, reportPortalError, notifyMember } = ctx;
@@ -50,19 +60,111 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
     try { song = await deps.library.song(member.id, c.req.param("id")!); }
     catch (err) { reportPortalError(c, "曲詳細", err); return c.html(page("曲の詳細", '<p class="msg">曲の取得に失敗しました。</p>'), 502); }
     if (!song) return c.html(page("曲の詳細", '<p class="msg">曲が見つかりませんでした。</p>'), 404);
+    const catalogTrack = getLibraryTrack(deps.db, member.id, song.id);
     const streamSrc = "/share/library/stream/" + esc(song.id) + (deps.issueStreamToken ? "?token=" + encodeURIComponent(deps.issueStreamToken(member.id, song.id)) : "");
-    return c.html(page("曲の詳細", `
-<p><a href="/share/library">ライブラリへ戻る</a></p>
-<h2>${esc(song.title)}</h2>
-<p>${esc(song.artist)} / ${esc(song.album)}</p>
-<audio controls preload="metadata" src="${streamSrc}"></audio>
+    const metadataForm = catalogTrack ? `
+<h2>メタデータ</h2>
+<form method="post" action="/share/library/song/${esc(song.id)}/metadata">
+  <label>曲名<input name="title" value="${esc(catalogTrack.title)}" maxlength="200" required></label>
+  <label>アーティスト<input name="artist" value="${esc(catalogTrack.artist)}" maxlength="200" required></label>
+  <label>アルバム<input name="album" value="${esc(catalogTrack.album)}" maxlength="200"></label>
+  <label>アルバムアーティスト<input name="albumArtist" value="${esc(catalogTrack.albumArtist)}" maxlength="200"></label>
+  <label>日付<input name="date" value="${esc(catalogTrack.date)}" maxlength="32" placeholder="YYYY-MM-DD"></label>
+  <label>ジャンル<input name="genre" value="${esc(catalogTrack.genre)}" maxlength="50" required></label>
+  <label>トラック番号<input name="trackNo" type="number" min="1" max="999" value="${catalogTrack.trackNo ?? ""}"></label>
+  <button type="submit">保存</button>
+</form>` : `
 <h2>ジャンル</h2>
 <form method="post" action="/share/library/song/${esc(song.id)}/genre">
   <label>ジャンル<input name="genre" value="${esc(song.genre ?? "")}" maxlength="50" required></label>
   <button type="submit">保存</button>
-</form>
+</form>`;
+    return c.html(page("曲の詳細", `
+<p><a href="/share/library">ライブラリへ戻る</a> ｜ <a href="/share/library/quality">データ品質チェック</a></p>
+<h2>${esc(song.title)}</h2>
+<p>${esc(song.artist)} / ${esc(song.album)}</p>
+<audio controls preload="metadata" src="${streamSrc}"></audio>
+${metadataForm}
 <h2>歌詞</h2>
 ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞ファイルはありません。</p>'}`));
+  }));
+
+  app.post("/share/library/song/:id/metadata", authed(current, async (c, member) => {
+    const id = c.req.param("id")!;
+    const form = await c.req.parseBody();
+    const title = String(form.title ?? "").trim();
+    const artist = String(form.artist ?? "").trim();
+    const album = String(form.album ?? "").trim();
+    const albumArtist = String(form.albumArtist ?? "").trim();
+    const date = String(form.date ?? "").trim();
+    const genre = String(form.genre ?? "").trim();
+    const trackRaw = String(form.trackNo ?? "").trim();
+    if (!title || title.length > 200 || !artist || artist.length > 200) {
+      return c.html(page("曲の詳細", '<p class="msg">曲名とアーティストは1〜200文字で入力してください。</p>'), 400);
+    }
+    if (album.length > 200 || albumArtist.length > 200 || date.length > 32 || genre.length > 50) {
+      return c.html(page("曲の詳細", '<p class="msg">入力値が長すぎます。</p>'), 400);
+    }
+    let trackNo: number | null = null;
+    if (trackRaw) {
+      const parsed = Number(trackRaw);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 999) {
+        return c.html(page("曲の詳細", '<p class="msg">トラック番号は1〜999で入力してください。</p>'), 400);
+      }
+      trackNo = parsed;
+    }
+    if (!updateLibraryTrackMetadata(deps.db, member.id, id, {
+      title, artist, album, albumArtist, date, genre, trackNo,
+    })) {
+      return c.html(page("曲の詳細", '<p class="msg">曲が見つかりませんでした。</p>'), 404);
+    }
+    deps.audit?.(member.id, "library.metadata", id);
+    return c.redirect(`/share/library/song/${encodeURIComponent(id)}`, 303);
+  }));
+
+  app.get("/share/library/quality", authed(current, async (c, member) => {
+    const tracks = listLibraryTracks(deps.db, member.id);
+    const report = analyzeLibraryQuality(tracks);
+    const fixed = c.req.query("fixed");
+    const notice = fixed !== undefined ? `<p class="msg">${esc(fixed)}曲のメタデータを自動修整しました。</p>` : "";
+    const countHtml = tracks.length
+      ? `<ul>${Object.entries(report.counts).filter(([, n]) => n > 0).map(([code, n]) => `<li>${esc(QUALITY_ISSUE_LABELS[code as keyof typeof QUALITY_ISSUE_LABELS])}: ${n}件</li>`).join("")}</ul>`
+      : '<p class="hint">対象の曲がありません。</p>';
+    const fixable = report.tracks.filter((r) => r.issues.some((issue) => issue.autoFixable));
+    const issueTracks = report.tracks.filter((r) => r.issues.length > 0);
+    const trackList = issueTracks.length
+      ? `<ul>${issueTracks.map((r) => `<li><a href="/share/library/song/${esc(r.track.id)}">${esc(r.track.artist)} — ${esc(r.track.title)}</a> <span class="hint">${r.issues.map((issue) => esc(issue.label)).join(" / ")}</span></li>`).join("")}</ul>`
+      : '<p class="hint">問題は見つかりませんでした。</p>';
+    return c.html(page("データ品質", `
+<p><a href="/share/library">ライブラリへ戻る</a></p>
+${notice}
+<h2>データ品質チェック</h2>
+<p>対象: ${tracks.length}曲 ／ 検出: ${report.totalIssues}件</p>
+<h2>項目別</h2>
+${countHtml}
+<h2>自動修整</h2>
+<p class="hint">対象: 曲名とアーティストの逆転、共演者表記の整理、アルバムアーティスト不一致（${fixable.length}曲）。</p>
+<form method="post" action="/share/library/quality/fix"><button type="submit">自動修整を実行</button></form>
+<h2>問題のある曲</h2>
+<p class="hint">曲名リンクから個別に編集できます。</p>
+${trackList}`));
+  }));
+
+  app.post("/share/library/quality/fix", authed(current, async (c, member) => {
+    const tracks = listLibraryTracks(deps.db, member.id);
+    let changed = 0;
+    for (const track of tracks) {
+      const fixed = fixTrackMetadata(track);
+      if (
+        fixed.title !== track.title || fixed.artist !== track.artist || fixed.album !== track.album
+        || fixed.albumArtist !== track.albumArtist || fixed.date !== track.date
+        || fixed.genre !== track.genre || fixed.trackNo !== track.trackNo
+      ) {
+        if (updateLibraryTrackMetadata(deps.db, member.id, track.id, fixed)) changed++;
+      }
+    }
+    deps.audit?.(member.id, "library.quality_fix", String(changed));
+    return c.redirect(`/share/library/quality?fixed=${changed}`, 303);
   }));
 
   app.post("/share/library/song/:id/genre", authed(current, async (c, member) => {
@@ -147,7 +249,7 @@ ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞フ
       : "";
     return c.html(page("ライブラリ検索", `
 ${deletedNotice}
-<p>ログイン中: <strong>${esc(member.username)}</strong> ｜ <a href="/share/add">曲を追加</a></p>
+<p>ログイン中: <strong>${esc(member.username)}</strong> ｜ <a href="/share/add">曲を追加</a> ｜ <a href="/share/library/quality">データ品質チェック</a></p>
 <form method="get" action="/share/library">
   <label>曲・アーティスト・アルバムを検索<input name="q" value="${esc(q)}"></label>
   <button type="submit">検索</button>

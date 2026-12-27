@@ -207,6 +207,44 @@ export function deleteLibraryTrack(db: DatabaseSync, memberId: string, id: strin
     .run(at, at, id, memberId);
   return Number(res.changes) === 1;
 }
+
+export type LibraryTrackMetadataPatch = {
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist?: string | null;
+  date?: string | null;
+  genre?: string | null;
+  trackNo?: number | null;
+};
+
+export function updateLibraryTrackMetadata(
+  db: DatabaseSync,
+  memberId: string,
+  id: string,
+  patch: LibraryTrackMetadataPatch,
+): boolean {
+  const title = patch.title.trim();
+  const artist = patch.artist.trim();
+  if (!title || title.length > 200 || !artist || artist.length > 200) return false;
+  const album = patch.album.trim().slice(0, 200) || "YouTube Singles";
+  const albumArtist = (patch.albumArtist ?? "").trim().slice(0, 200) || artist;
+  const date = (patch.date ?? "").trim().slice(0, 32);
+  const genre = (patch.genre ?? "").trim().slice(0, 50) || "Other";
+  const trackNo = patch.trackNo === null || patch.trackNo === undefined
+    ? null
+    : Number.isInteger(patch.trackNo) && patch.trackNo > 0 && patch.trackNo <= 999
+      ? patch.trackNo
+      : null;
+  const now = new Date().toISOString();
+  const res = db
+    .prepare(`UPDATE library_tracks
+                 SET title = ?, artist = ?, album = ?, album_artist = ?, date = ?, genre = ?, track_no = ?, updated_at = ?
+               WHERE id = ? AND member_id = ? AND deleted_at IS NULL`)
+    .run(title, artist, album, albumArtist, date, genre, trackNo, now, id, memberId);
+  return Number(res.changes) === 1;
+}
+
 export function updateLibraryTrackGenre(
   db: DatabaseSync,
   memberId: string,

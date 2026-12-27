@@ -83,12 +83,38 @@ def detect_version(text: str) -> str:
     return "Alternate"
 
 
+COVER_MARKER_RE = re.compile(r"【[^】]*(?:歌ってみた|cover|カバー|弾いてみた)[^】]*】|\[[^\]]*(?:歌ってみた|cover|カバー|弾いてみた)[^\]]*\]", re.I)
+BRACKET_RE = re.compile(r"【[^】]*】|\[[^\]]*\]")
+
+
 def primary_artist(value: str) -> str:
     s = unicodedata.normalize("NFKC", value or "").strip()
     if not s:
         return ""
-    parts = re.split(r"\s*(?:[,，、]|\bfeat\.?\b|\bft\.?\b)\s*", s, maxsplit=1, flags=re.I)
+    s = re.split(r"\s+covered\s+by\s+", s, maxsplit=1, flags=re.I)[0].strip()
+    parts = re.split(r"\s*(?:[,，、]|&|\bfeat\.?\b|\bft\.?\b)\s*", s, maxsplit=1, flags=re.I)
     return (parts[0] or s).strip()
+
+
+def is_swapped_title_artist(title: str, artist: str) -> bool:
+    t, a = (title or "").strip(), (artist or "").strip()
+    if not t or not a:
+        return False
+    if COVER_MARKER_RE.search(a) and not COVER_MARKER_RE.search(t):
+        return True
+    if BRACKET_RE.search(a) and not BRACKET_RE.search(t):
+        return True
+    if re.search(r"\bcovered\s+by\b", t, re.I) and BRACKET_RE.search(a):
+        return True
+    return False
+
+
+def swap_title_artist(title: str, artist: str) -> tuple[str, str]:
+    old_title, old_artist = (title or "").strip(), (artist or "").strip()
+    next_title = re.sub(r"^\s*(?:【[^】]*】|\[[^\]]*\])\s*", "", old_artist)
+    next_title = re.sub(r"\s*[/／]\s*(?:cover|歌ってみた).*$", "", next_title, flags=re.I).strip()
+    next_artist = re.sub(r"\s+covered\s+by\s+.*$", "", old_title, flags=re.I).strip()
+    return (next_title or old_title, next_artist or old_artist)
 
 
 def canonical_album(album: str, version_label: str = "") -> str:
@@ -198,40 +224,70 @@ def _norm_match(value: str) -> str:
     return re.sub(r"[^0-9a-zぁ-んァ-ヶ一-龠]+", "", (value or "").lower())
 
 
-def itunes_lookup(artist: str, title: str) -> dict:
-    if not artist or not title:
+def _base_title(value: str) -> str:
+    value = unicodedata.normalize("NFKC", value or "")
+    value = re.sub(r"[\(（\[【][^\)）\]】]*[\)）\]】]", " ", value)
+    return _norm_match(value)
+
+
+def itunes_lookup(artist: str, title: str, album: str = "") -> dict:
+    if not title:
         return {}
+    stripped = re.sub(r"\s*[（(\[【][\s\S]*$", "", unicodedata.normalize("NFKC", title)).strip()
+    terms = list(dict.fromkeys(
+        term for term in (f"{artist} {title}".strip(), f"{artist} {stripped}".strip()) if term
+    ))
+    if not terms:
+        return {}
+    nt, nt_base = _norm_match(title), _base_title(title)
+    na, nalb = _norm_match(primary_artist(artist)), _norm_match(album)
+    local_version = detect_version(title).lower()
+    best = None
+    best_score = 0
     try:
         import requests
         from urllib.parse import urlencode
-        url = "https://itunes.apple.com/search?" + urlencode({
-            "term": f"{artist} {title}", "entity": "song", "limit": 5, "country": "JP", "lang": "ja_jp",
-        })
-        res = requests.get(url, timeout=8, headers={"User-Agent": "Nosvel/1.0"})
-        if res.status_code != 200:
-            return {}
-        items = res.json().get("results", [])
+        for term in terms:
+            url = "https://itunes.apple.com/search?" + urlencode({
+                "term": term, "entity": "song", "limit": 25,
+                "country": "JP", "lang": "ja_jp",
+            })
+            res = requests.get(url, timeout=8, headers={"User-Agent": "Nosvel/1.0"})
+            if res.status_code != 200:
+                continue
+            items = res.json().get("results", [])
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                remote_title = str(item.get("trackName") or "")
+                t, t_base = _norm_match(remote_title), _base_title(remote_title)
+                direct_match = bool(t and nt and (t == nt or nt in t or t in nt))
+                base_match = bool(nt_base and t_base and (t_base == nt_base or t_base in nt_base or nt_base in t_base))
+                if not direct_match and not base_match:
+                    continue
+                remote_version = detect_version(remote_title).lower()
+                if remote_version != local_version:
+                    continue
+                a = _norm_match(str(item.get("artistName") or ""))
+                alb = _norm_match(str(item.get("collectionName") or ""))
+                score = 2 if t == nt else 1
+                if a and na and (a == na or a in na or na in a):
+                    score += 2
+                if alb and nalb and (alb == nalb or alb.startswith(nalb) or nalb.startswith(alb)):
+                    score += 3
+                if remote_version and remote_version == local_version:
+                    score += 1
+                track_count = item.get("trackCount")
+                if isinstance(track_count, int) and track_count >= 4:
+                    score += 1
+                if score > best_score:
+                    best_score = score
+                    best = item
+            if best_score >= 3:
+                break
     except Exception:
         return {}
-    nt, na = _norm_match(title), _norm_match(artist)
-    best = None
-    best_score = 0
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        t = _norm_match(str(item.get("trackName") or ""))
-        a = _norm_match(str(item.get("artistName") or ""))
-        if not t or not nt or (t != nt and nt not in t and t not in nt):
-            continue
-        score = 2 if t == nt else 1
-        if na and a and (na in a or a in na):
-            score += 2
-        elif na and a:
-            continue
-        if score > best_score:
-            best_score = score
-            best = item
-    if not best:
+    if not best or best_score < 2:
         return {}
     date = str(best.get("releaseDate") or "")[:10]
     track = best.get("trackNumber")
@@ -454,12 +510,15 @@ def main():
         title = clean_title(meta.get("title") or "") or raw.stem
     if not artist:
         artist = args.uploader or "Unknown"
+    if is_swapped_title_artist(title, artist):
+        title, artist = swap_title_artist(title, artist)
+    artist = primary_artist(artist) or artist
     if not album:
         album = "YouTube Singles"
 
     itunes = {}
     if (not meta.get("title") or not meta.get("artist") or album in {"Unknown", "YouTube Singles"} or not genre or not date or not track_no or not has_embedded_art(src)):
-        itunes = itunes_lookup(artist, title)
+        itunes = itunes_lookup(artist, title, album)
     if itunes:
         if not album or album in {"Unknown", "YouTube Singles"}:
             album = itunes.get("album") or album
@@ -471,8 +530,8 @@ def main():
             track_no = itunes.get("track") or track_no
 
     album = canonical_album(album, version_label)
-    base_artist = derived.get("artist") if version_label else (meta.get("albumartist") or meta.get("artist"))
-    group_artist = primary_artist(base_artist or artist) or artist or "Unknown"
+    base_artist = meta.get("albumartist") or artist
+    group_artist = primary_artist(base_artist) or artist or "Unknown"
     set_tags(src, title, artist, album, date, genre, track_no, albumartist=group_artist)
     if not title:
         title = src.stem

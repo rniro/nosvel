@@ -4,9 +4,13 @@ library: /tmp/beets_temp.db
 import:
   copy: no
   move: yes
-  write: yes
+  # Final tags are written by process.py after cleaning and iTunes enrichment.
+  # Disable beets tag writing and MusicBrainz matching so wrong matches never
+  # overwrite or fragment artist/album metadata.
+  write: no
+  autotag: no
   quiet: yes
-  quiet_fallback: skip
+  quiet_fallback: asis
   timid: no
   log: /tmp/beets.log
 
@@ -15,27 +19,4 @@ paths:
   singleton: $artist/Singles/$title
   comp: Compilations/$album%aunique{}/$track - $title
 
-plugins:
-  - fetchart
-  - embedart
-
-match:
-  strong_rec_thresh: 0.15
-  medium_rec_thresh: 0.25
-  preferred:
-    countries: [JP, US, GB]
-    media: [Digital Media, CD]
-
-fetchart:
-  auto: yes
-  minwidth: 500
-  maxwidth: 1800
-  enforce_ratio: yes
-  sources:
-    - coverart
-    - itunes
-    - albumart
-
-embedart:
-  auto: yes
-  ifempty: no
+plugins: []

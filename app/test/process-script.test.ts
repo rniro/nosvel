@@ -25,4 +25,26 @@ print(json.dumps([m.safe_segment("../../etc", "Unknown"), m.safe_segment("A/B\\\
     expect(values[2]).toBe("Unknown");
     expect(values[3]).toBe("Artist");
   });
+
+  it("normalizes credit chains and swaps reversed title and artist", () => {
+    const out = py(`import importlib.util, json
+spec = importlib.util.spec_from_file_location("proc", ${JSON.stringify(script)})
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+print(json.dumps({
+  "artist": m.primary_artist("HIMEHINA, Gohgo & someone feat. Guest"),
+  "covered": m.primary_artist("Mrs. GREEN APPLE Covered by 可不 & 内緒のピアス"),
+  "swapped": m.is_swapped_title_artist("Kanaria", "【歌ってみた】KING"),
+  "pair": m.swap_title_artist("Kanaria", "【歌ってみた】KING"),
+  "coverPair": m.swap_title_artist("Mrs. GREEN APPLE Covered by 可不 & 内緒のピアス", "【歌ってみた】点描の唄 (feat. 井上苑子)"),
+}, ensure_ascii=False))
+`);
+    expect(JSON.parse(out)).toEqual({
+      artist: "HIMEHINA",
+      covered: "Mrs. GREEN APPLE",
+      swapped: true,
+      pair: ["KING", "Kanaria"],
+      coverPair: ["点描の唄 (feat. 井上苑子)", "Mrs. GREEN APPLE"],
+    });
+  });
 });

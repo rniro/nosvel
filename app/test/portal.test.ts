@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { openDb } from "../src/db.js";
 import { migrate } from "../src/schema.js";
 import { createMember, softDeleteMember } from "../src/members.js";
+import { createLibraryTrack, getLibraryTrack } from "../src/libraryCatalog.js";
 import { createInviteGuard } from "../src/guards.js";
 import { createSessionSigner } from "../src/session.js";
 import { createPortalApp } from "../src/portal.js";
@@ -1163,5 +1164,91 @@ describe("recovery, feedback and announcements", () => {
     });
     expect(ann.status).toBe(404);
     expect(deps.db.prepare("SELECT COUNT(*) AS n FROM feedback").get()).toMatchObject({ n: 1 });
+  });
+});
+
+
+describe("library data quality", () => {
+  it("shows quality issues and auto-fixes metadata from the portal", async () => {
+    const { app, db, admin } = setup();
+    const track = createLibraryTrack(db, {
+      memberId: admin.id,
+      title: "Kanaria",
+      artist: "【歌ってみた】KING",
+      album: "YouTube Singles",
+      albumArtist: "【歌ってみた】KING",
+      date: "2021-10-07",
+      genre: "アニメ",
+      trackNo: null,
+      hasArt: true,
+      hasLyrics: false,
+      ext: ".m4a",
+      mimeType: "audio/mp4",
+      objectKey: "member/1/tracks/a.m4a",
+      sizeBytes: 100,
+      sha256: "a".repeat(64),
+    });
+    const cookie = await loginCookie(app);
+    const before = await app.request("/share/library/quality", { headers: { cookie } });
+    expect(before.status).toBe(200);
+    const beforeHtml = await before.text();
+    expect(beforeHtml).toContain("データ品質チェック");
+    expect(beforeHtml).toContain("曲名とアーティストが逆転");
+    expect(beforeHtml).toContain("トラック番号なし");
+    const fixed = await app.request("/share/library/quality/fix", {
+      method: "POST",
+      headers: { cookie },
+    });
+    expect(fixed.status).toBe(303);
+    expect(fixed.headers.get("location")).toContain("fixed=1");
+    expect(getLibraryTrack(db, admin.id, track.id)).toMatchObject({
+      title: "KING",
+      artist: "Kanaria",
+      albumArtist: "Kanaria",
+    });
+  });
+
+  it("edits full metadata from the song detail page", async () => {
+    const dbMember = "placeholder";
+    void dbMember;
+    const { app, db, admin } = setup({
+      library: {
+        albums: vi.fn(async () => []),
+        songs: vi.fn(async () => []),
+        song: vi.fn(async (_memberId: string, id: string) => ({
+          id, title: "Old", artist: "Artist", album: "Album", genre: "Other", lyrics: "", hasLyrics: false,
+        })),
+      },
+    });
+    const track = createLibraryTrack(db, {
+      memberId: admin.id,
+      title: "Old",
+      artist: "Artist",
+      album: "Album",
+      albumArtist: "Artist",
+      genre: "Other",
+      ext: ".m4a",
+      mimeType: "audio/mp4",
+      objectKey: "member/1/tracks/b.m4a",
+      sizeBytes: 100,
+      sha256: "b".repeat(64),
+    });
+    const cookie = await loginCookie(app);
+    const detail = await app.request("/share/library/song/" + track.id, { headers: { cookie } });
+    expect(detail.status).toBe(200);
+    expect(await detail.text()).toContain('action="/share/library/song/' + track.id + '/metadata"');
+    const saved = await app.request("/share/library/song/" + track.id + "/metadata", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+      body: new URLSearchParams({
+        title: "New Title", artist: "New Artist", album: "New Album", albumArtist: "New Artist",
+        date: "2024-02-03", genre: "J-Pop", trackNo: "7",
+      }).toString(),
+    });
+    expect(saved.status).toBe(303);
+    expect(getLibraryTrack(db, admin.id, track.id)).toMatchObject({
+      title: "New Title", artist: "New Artist", album: "New Album", albumArtist: "New Artist",
+      date: "2024-02-03", genre: "J-Pop", trackNo: 7,
+    });
   });
 });
