@@ -47,4 +47,21 @@ print(json.dumps({
       coverPair: ["点描の唄 (feat. 井上苑子)", "Mrs. GREEN APPLE"],
     });
   });
+
+  it("builds safe lyrics queries with nested parenthetical fallback", () => {
+    const backfill = fileURLToPath(new URL("../scripts/backfill_lyrics.py", import.meta.url));
+    const out = py(`import importlib.util, json
+spec = importlib.util.spec_from_file_location("backfill", ${JSON.stringify(backfill)})
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+print(json.dumps({
+  "nested": m.build_queries("スイマー (takachi(muque)Remix)", "KAF"),
+  "cover": m.build_queries("回る空うさぎ at I SCREAM LIVE (Cover)", "KAF"),
+}, ensure_ascii=False))
+`);
+    expect(JSON.parse(out)).toEqual({
+      nested: ["KAF スイマー (takachi(muque)Remix)", "KAF スイマー", "スイマー (takachi(muque)Remix)"],
+      cover: ["KAF 回る空うさぎ at I SCREAM LIVE (Cover)", "KAF 回る空うさぎ at I SCREAM LIVE", "回る空うさぎ at I SCREAM LIVE (Cover)"],
+    });
+  });
 });

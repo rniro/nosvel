@@ -606,6 +606,35 @@ describe("portal", () => {
     expect(retryAgain.status).toBe(404);
   });
 
+  it("dismisses all visible failed items at once", async () => {
+    const { app, admin, db } = setup();
+    const job = createDownloadJob(db, admin.id, [
+      { url: "https://www.youtube.com/watch?v=one", title: "Failed A" },
+      { url: "https://www.youtube.com/watch?v=two", title: "Failed B" },
+    ]);
+    const items = listJobItems(db, job);
+    for (const item of items) markItemFailed(db, item.id, "custom error");
+    markJobFinished(db, job, "failed");
+    const login = await app.request("/share/login", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "username=admin&password=Passw0rd!",
+    });
+    const cookie = login.headers.get("set-cookie")!.split(";")[0];
+    const page = await app.request("/share/add", { headers: { cookie } });
+    const html = await page.text();
+    expect(html).toContain("Failed A");
+    expect(html).toContain("Failed B");
+    expect(html).toContain('action="/share/add/dismiss-all"');
+    expect(html).not.toContain("/share/add/retry-all");
+    const res = await app.request("/share/add/dismiss-all", { method: "POST", headers: { cookie } });
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/share/add");
+    const after = await (await app.request("/share/add", { headers: { cookie } })).text();
+    expect(after).not.toContain("Failed A");
+    expect(after).not.toContain("Failed B");
+  });
+
   it("fetches a channel list, shows confirmation, and queues selected videos", async () => {
     const { app, admin, deps } = setup();
     deps.channel.fetch.mockResolvedValue({

@@ -379,6 +379,15 @@ export function findRetryItem(db: DatabaseSync, memberId: string, itemId: string
   return item;
 }
 
+export function dismissAllFailedItems(db: DatabaseSync, memberId: string, now: Date = new Date()): number {
+  const res = db
+    .prepare(
+      "UPDATE download_items SET dismissed_at = ? WHERE status = 'failed' AND dismissed_at IS NULL AND job_id IN (SELECT id FROM download_jobs WHERE member_id = ? AND status IN ('done','failed'))",
+    )
+    .run(now.toISOString(), memberId);
+  return Number(res.changes);
+}
+
 export function dismissFailedItem(db: DatabaseSync, memberId: string, itemId: string, now: Date = new Date()): boolean {
   const res = db
     .prepare(

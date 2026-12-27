@@ -5,6 +5,7 @@ import { createMember } from "../src/members.js";
 import {
   createDownloadJob,
   createDownloadWorker,
+  dismissAllFailedItems,
   dismissFailedItem,
   findRetryItem,
   finishDownloadJob,
@@ -101,6 +102,11 @@ describe("download jobs", () => {
     expect(dismissFailedItem(db, bob.id, items2[0].id)).toBe(false);
     expect(dismissFailedItem(db, alice.id, items2[0].id)).toBe(true);
     expect(listFailedItems(db, alice.id).map((f) => f.candidateTitle)).toEqual(["Song F", "Song B"]);
+    expect(dismissAllFailedItems(db, bob.id)).toBe(1);
+    expect(listFailedItems(db, bob.id)).toEqual([]);
+    expect(dismissAllFailedItems(db, alice.id)).toBe(2);
+    expect(listFailedItems(db, alice.id)).toEqual([]);
+    expect(dismissAllFailedItems(db, alice.id)).toBe(0);
   });
 
   it("claims a queued job only once", () => {
