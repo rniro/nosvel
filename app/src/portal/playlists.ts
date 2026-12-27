@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { findActiveById } from "../members.js";
-import { addPlaylistItem, canViewPlaylist, createPlaylist, deletePlaylist, getPlaylist, listPlaylistItems, listPlaylists, removePlaylistItem, renamePlaylist } from "../playlists.js";
+import { addPlaylistItem, canViewPlaylist, createPlaylist, deletePlaylist, deletePlaylistCover, getPlaylist, getPlaylistCover, listPlaylistItems, listPlaylists, movePlaylistItem, playlistHasCover, removePlaylistItem, renamePlaylist, setPlaylistCover } from "../playlists.js";
 import { getLibraryTrack, listLibraryTracks } from "../libraryCatalog.js";
 import { listAddedTracks } from "../downloadJobs.js";
 import { page, esc } from "./html.js";
@@ -11,7 +11,7 @@ export function registerPlaylists(app: Hono, ctx: PortalContext): void {
 
   app.get("/share/lists", authed(current, (c, member) => {
     const lists = listPlaylists(deps.db, member.id);
-    const html = lists.length ? `<ul>${lists.map((pl) => `<li><a href="/share/lists/${esc(pl.id)}">${esc(pl.name)}</a>（${pl.itemCount}曲）</li>`).join("")}</ul>` : '<p class="hint">プレイリストはまだありません。</p>';
+    const html = lists.length ? `<ul>${lists.map((pl) => `<li>${playlistHasCover(deps.db, pl.id) ? `<img src="/share/lists/${esc(pl.id)}/cover" alt="" width="40" height="40" loading="lazy"> ` : ""}<a href="/share/lists/${esc(pl.id)}">${esc(pl.name)}</a>（${pl.itemCount}曲）</li>`).join("")}</ul>` : '<p class="hint">プレイリストはまだありません。</p>';
     return c.html(page("マイプレイリスト", `
 <p>ログイン中: <strong>${esc(member.username)}</strong> ｜ <a href="/share/library">ライブラリ</a></p>
 <form method="post" action="/share/lists/create">
@@ -47,12 +47,21 @@ ${html}`));
     const owner = findActiveById(deps.db, pl.memberId);
     const items = listPlaylistItems(deps.db, pl.id);
     const own = pl.memberId === member.id;
-    const itemsHtml = items.length ? `<ul class="playlist-items">${items.map((it) => {
+    const hasCover = playlistHasCover(deps.db, pl.id);
+    const coverHtml = hasCover ? `<p><img src="/share/lists/${esc(pl.id)}/cover" alt="プレイリストカバー" width="120" height="120"></p>` : "";
+    const coverForm = own ? `<h2>カバー画像</h2>
+<form method="post" action="/share/lists/${esc(pl.id)}/cover" enctype="multipart/form-data">
+  <label>PNG/JPEG/WebP（2MBまで）<input type="file" name="cover" accept="image/png,image/jpeg,image/webp" required></label>
+  <button type="submit">カバーを設定</button>
+</form>${hasCover ? `<form method="post" action="/share/lists/${esc(pl.id)}/cover/delete" class="inline"><button type="submit">カバーを削除</button></form>` : ""}` : "";
+    const itemsHtml = items.length ? `<ul class="playlist-items">${items.map((it, index) => {
       const libraryTrack = own ? getLibraryTrack(deps.db, member.id, it.trackId) : null;
       const title = libraryTrack ? `<a href="/share/library/song/${esc(it.trackId)}">${esc(it.title)}</a>` : esc(it.title);
       const token = libraryTrack && deps.issueStreamToken ? "?token=" + encodeURIComponent(deps.issueStreamToken(member.id, it.trackId)) : "";
-      const audio = libraryTrack ? ` <audio controls preload="none" src="/share/library/stream/${esc(it.trackId)}${token}"></audio>` : "";
-      return `<li><strong>${esc(it.artist)} - ${title}</strong> / ${esc(it.album)}${audio}${own ? ` <form method="post" action="/share/lists/${esc(pl.id)}/remove" class="inline"><input type="hidden" name="itemId" value="${esc(it.id)}"><button type="submit">外す</button></form>` : ""}</li>`;
+      const audio = libraryTrack ? ` <audio controls preload="none" data-track-id="${esc(it.trackId)}" src="/share/library/stream/${esc(it.trackId)}${token}"></audio>` : "";
+      const move = own ? `${index > 0 ? `<form method="post" action="/share/lists/${esc(pl.id)}/move" class="inline"><input type="hidden" name="itemId" value="${esc(it.id)}"><input type="hidden" name="direction" value="up"><button type="submit">上へ</button></form>` : ""}${index < items.length - 1 ? `<form method="post" action="/share/lists/${esc(pl.id)}/move" class="inline"><input type="hidden" name="itemId" value="${esc(it.id)}"><input type="hidden" name="direction" value="down"><button type="submit">下へ</button></form>` : ""}` : "";
+      const remove = own ? ` <form method="post" action="/share/lists/${esc(pl.id)}/remove" class="inline"><input type="hidden" name="itemId" value="${esc(it.id)}"><button type="submit">外す</button></form>` : "";
+      return `<li><strong>${esc(it.artist)} - ${title}</strong> / ${esc(it.album)}${audio}${move}${remove}</li>`;
     }).join("")}</ul>` : '<p class="hint">曲はまだありません。</p>';
     const libraryTracks = own ? listLibraryTracks(deps.db, member.id) : [];
     const seen = new Set(libraryTracks.map((t) => t.id));
@@ -63,10 +72,56 @@ ${html}`));
     return c.html(page(pl.name, `
 <p><a href="/share/lists">マイプレイリスト</a>${own ? " ｜ <a href=\"/share/library\">ライブラリ</a>" : ` ｜ <a href="/share/u/${esc(pl.memberId)}">${esc(owner?.username ?? "プロフィール")}</a>`}</p>
 <p>作成者: <strong>${esc(owner?.username ?? "不明")}</strong></p>
+${coverHtml}
+${coverForm}
 <h2>曲（${items.length}曲）</h2>
 ${itemsHtml}
 ${addHtml}
 ${ownerHtml}`));
+  }));
+
+  app.post("/share/lists/:id/move", authed(current, async (c, member) => {
+    const form = await c.req.parseBody();
+    const itemId = String(form.itemId ?? "").trim();
+    const direction = String(form.direction ?? "") === "up" ? "up" : "down";
+    if (!itemId || !movePlaylistItem(deps.db, member.id, c.req.param("id")!, itemId, direction)) {
+      return c.html(page("プレイリスト", '<p class="msg">曲を移動できませんでした。</p>'), 400);
+    }
+    return c.redirect(`/share/lists/${c.req.param("id")!}`, 303);
+  }));
+
+  app.get("/share/lists/:id/cover", authed(current, async (c, member) => {
+    const pl = getPlaylist(deps.db, c.req.param("id")!);
+    if (!pl || !canViewPlaylist(deps.db, member.id, pl)) return c.text("Not found", 404);
+    const cover = getPlaylistCover(deps.db, pl.memberId, pl.id);
+    if (!cover) return c.text("Not found", 404);
+    return new Response(new Uint8Array(cover.data), { headers: { "content-type": cover.mime, "cache-control": "private, max-age=300" } });
+  }));
+
+  app.post("/share/lists/:id/cover", authed(current, async (c, member) => {
+    const id = c.req.param("id")!;
+    const pl = getPlaylist(deps.db, id);
+    if (!pl || pl.memberId !== member.id) return c.html(page("プレイリスト", '<p class="msg">プレイリストが見つかりませんでした。</p>'), 404);
+    const form = await c.req.parseBody();
+    const file = form.cover;
+    if (!(file instanceof File)) return c.html(page("プレイリスト", '<p class="msg">画像ファイルを選択してください。</p>'), 400);
+    if (file.size <= 0 || file.size > 2 * 1024 * 1024) return c.html(page("プレイリスト", '<p class="msg">画像は2MB以下にしてください。</p>'), 400);
+    const data = new Uint8Array(await file.arrayBuffer());
+    const isPng = data.length > 8 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47;
+    const isJpg = data.length > 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+    const isWebp = data.length > 12 && String.fromCharCode(...data.slice(0, 4)) === "RIFF" && String.fromCharCode(...data.slice(8, 12)) === "WEBP";
+    const mime = isPng ? "image/png" : isJpg ? "image/jpeg" : isWebp ? "image/webp" : "";
+    if (!mime) return c.html(page("プレイリスト", '<p class="msg">PNG/JPEG/WebP画像を選択してください。</p>'), 400);
+    if (!setPlaylistCover(deps.db, member.id, id, mime, data)) return c.html(page("プレイリスト", '<p class="msg">カバーを保存できませんでした。</p>'), 400);
+    deps.audit?.(member.id, "playlist.cover", id);
+    return c.redirect(`/share/lists/${id}`, 303);
+  }));
+
+  app.post("/share/lists/:id/cover/delete", authed(current, async (c, member) => {
+    const id = c.req.param("id")!;
+    deletePlaylistCover(deps.db, member.id, id);
+    deps.audit?.(member.id, "playlist.cover_delete", id);
+    return c.redirect(`/share/lists/${id}`, 303);
   }));
 
   app.post("/share/lists/:id/rename", authed(current, async (c, member) => {

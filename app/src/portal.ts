@@ -17,6 +17,7 @@ import { registerWebRegistration } from "./portal/register.js";
 import { registerSubsonic } from "./portal/subsonic.js";
 import { registerNavidromeNative } from "./portal/navidromeNative.js";
 import { registerShares } from "./portal/shares.js";
+import { registerPodcasts } from "./portal/podcasts.js";
 
 export type { PortalDeps } from "./portal/context.js";
 
@@ -105,6 +106,7 @@ export function createPortalApp(deps: PortalDeps): Hono {
   registerLibrary(app, ctx);
   registerAdd(app, ctx);
   registerShares(app, ctx);
+  registerPodcasts(app, ctx);
   registerNavidromeNative(app, {
     db: deps.db,
     authenticate: deps.navidromeNativeAuth ?? (async () => null),

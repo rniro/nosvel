@@ -8,6 +8,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { getLibraryTrack, listLibraryTracks, type LibraryTrack } from "../libraryCatalog.js";
 import { findByUsername, revokeMemberSessions } from "../members.js";
 import { fetchPodcastFeed, safeFetchBytes } from "../podcasts.js";
+import { insertOrUpdatePodcastFeed, type PodcastChannelRow, type PodcastEpisodeRow } from "../podcastStore.js";
 import {
   addPlaylistItem,
   createPlaylist,
@@ -418,16 +419,6 @@ function shareJson(deps: SubsonicDeps, row: ShareRow, state: UserState, username
   return json;
 }
 
-type PodcastChannelRow = {
-  id: string; member_id: string; url: string; title: string; description: string;
-  image_url: string; status: string; error_message: string; created_at: string; updated_at: string;
-};
-type PodcastEpisodeRow = {
-  id: string; channel_id: string; guid: string; title: string; description: string;
-  enclosure_url: string; published_at: string | null; duration_sec: number | null;
-  status: string; stream_id: string | null; created_at: string; updated_at: string;
-};
-
 function podcastEpisodeJson(row: PodcastEpisodeRow): Record<string, unknown> {
   return {
     id: row.id,
@@ -457,42 +448,6 @@ function podcastChannelJson(channel: PodcastChannelRow, episodes: PodcastEpisode
     errorMessage: channel.error_message || null,
     episode: includeEpisodes ? episodes.map(podcastEpisodeJson) : [],
   };
-}
-
-function insertOrUpdatePodcastFeed(
-  db: DatabaseSync,
-  memberId: string,
-  url: string,
-  feed: { title: string; description: string; imageUrl: string; episodes: { guid: string; title: string; description: string; enclosureUrl: string; publishedAt: string | null; durationSec: number | null }[] },
-): string {
-  const now = new Date().toISOString();
-  const existing = db.prepare("SELECT id FROM podcast_channels WHERE member_id = ? AND url = ?").get(memberId, url) as { id: string } | undefined;
-  const channelId = existing?.id ?? randomUUID();
-  if (existing) {
-    db.prepare("UPDATE podcast_channels SET title = ?, description = ?, image_url = ?, status = 'completed', error_message = '', updated_at = ? WHERE id = ?")
-      .run(feed.title, feed.description, feed.imageUrl, now, channelId);
-  } else {
-    db.prepare("INSERT INTO podcast_channels (id, member_id, url, title, description, image_url, status, error_message, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'completed', '', ?, ?)")
-      .run(channelId, memberId, url, feed.title, feed.description, feed.imageUrl, now, now);
-  }
-  for (const ep of feed.episodes) {
-    const row = db.prepare("SELECT id FROM podcast_episodes WHERE channel_id = ? AND enclosure_url = ?").get(channelId, ep.enclosureUrl) as { id: string } | undefined;
-    if (row) {
-      db.prepare("UPDATE podcast_episodes SET guid = ?, title = ?, description = ?, published_at = ?, duration_sec = ?, updated_at = ? WHERE id = ?")
-        .run(ep.guid, ep.title, ep.description, ep.publishedAt, ep.durationSec, now, row.id);
-    } else {
-      db.prepare("INSERT INTO podcast_episodes (id, channel_id, guid, title, description, enclosure_url, published_at, duration_sec, status, stream_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', NULL, ?, ?)")
-        .run(randomUUID(), channelId, ep.guid, ep.title, ep.description, ep.enclosureUrl, ep.publishedAt, ep.durationSec, now, now);
-    }
-  }
-  const keep = new Set(feed.episodes.map((e) => e.enclosureUrl));
-  const old = db.prepare("SELECT id, enclosure_url, stream_id FROM podcast_episodes WHERE channel_id = ?").all(channelId) as { id: string; enclosure_url: string; stream_id: string | null }[];
-  for (const ep of old) {
-    if (!keep.has(ep.enclosure_url) && !ep.stream_id) {
-      db.prepare("DELETE FROM podcast_episodes WHERE id = ?").run(ep.id);
-    }
-  }
-  return channelId;
 }
 
 const jukeboxState = new Map<string, { playing: boolean; gain: number; position: number; index: number; queue: string[] }>();

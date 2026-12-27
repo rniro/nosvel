@@ -1,6 +1,15 @@
 (function () {
   "use strict";
 
+  document.addEventListener("play", function (e) {
+    const audio = e.target;
+    if (!(audio instanceof HTMLAudioElement) || !audio.dataset.trackId) return;
+    fetch("/share/library/song/" + encodeURIComponent(audio.dataset.trackId) + "/play", {
+      method: "POST",
+      credentials: "same-origin",
+    }).catch(function () {});
+  }, true);
+
   document.addEventListener("error", function (e) {
     if (e.target && e.target.classList && e.target.classList.contains("avatar-img")) e.target.hidden = true;
   }, true);

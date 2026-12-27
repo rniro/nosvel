@@ -101,7 +101,7 @@ export function listPlaylistItems(db: DatabaseSync, playlistId: string): Playlis
        LEFT JOIN library_tracks lt ON lt.id = i.track_id AND lt.member_id = p.member_id AND lt.deleted_at IS NULL
        LEFT JOIN added_tracks at ON at.id = i.track_id AND at.member_id = p.member_id
        WHERE i.playlist_id = ? AND (lt.id IS NOT NULL OR at.id IS NOT NULL)
-       ORDER BY i.added_at DESC, i.rowid DESC`,
+       ORDER BY i.position ASC, i.added_at ASC, i.rowid ASC`,
     )
     .all(playlistId) as { id: string; track_id: string; title: string; artist: string; album: string; added_at: string }[];
   return rows.map((r) => ({ id: r.id, trackId: r.track_id, title: r.title, artist: r.artist, album: r.album, addedAt: r.added_at }));
@@ -113,9 +113,33 @@ export function addPlaylistItem(db: DatabaseSync, memberId: string, playlistId: 
   const libraryTrack = db.prepare("SELECT id FROM library_tracks WHERE id = ? AND member_id = ? AND deleted_at IS NULL").get(trackId, memberId);
   const legacyTrack = libraryTrack ? null : db.prepare("SELECT id FROM added_tracks WHERE id = ? AND member_id = ?").get(trackId, memberId);
   if (!libraryTrack && !legacyTrack) return false;
-  const res = db.prepare("INSERT OR IGNORE INTO playlist_items (id, playlist_id, track_id, added_at) VALUES (?, ?, ?, ?)").run(randomUUID(), playlistId, trackId, new Date().toISOString());
+  const next = (db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS n FROM playlist_items WHERE playlist_id = ?").get(playlistId) as { n: number }).n;
+  const res = db.prepare("INSERT OR IGNORE INTO playlist_items (id, playlist_id, track_id, position, added_at) VALUES (?, ?, ?, ?, ?)").run(randomUUID(), playlistId, trackId, Number(next), new Date().toISOString());
   if (Number(res.changes) > 0) db.prepare("UPDATE playlists SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), playlistId);
   return Number(res.changes) > 0;
+}
+
+export function movePlaylistItem(
+  db: DatabaseSync,
+  memberId: string,
+  playlistId: string,
+  itemId: string,
+  direction: "up" | "down",
+): boolean {
+  const pl = db.prepare("SELECT id FROM playlists WHERE id = ? AND member_id = ? AND deleted_at IS NULL").get(playlistId, memberId);
+  if (!pl) return false;
+  const rows = db.prepare(
+    "SELECT id FROM playlist_items WHERE playlist_id = ? ORDER BY position ASC, added_at ASC, rowid ASC",
+  ).all(playlistId) as { id: string }[];
+  const index = rows.findIndex((row) => row.id === itemId);
+  if (index < 0) return false;
+  const target = direction === "up" ? index - 1 : index + 1;
+  if (target < 0 || target >= rows.length) return false;
+  [rows[index], rows[target]] = [rows[target], rows[index]];
+  const stmt = db.prepare("UPDATE playlist_items SET position = ? WHERE id = ?");
+  rows.forEach((row, i) => stmt.run(i, row.id));
+  db.prepare("UPDATE playlists SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), playlistId);
+  return true;
 }
 
 export function removePlaylistItem(db: DatabaseSync, memberId: string, playlistId: string, itemId: string): boolean {

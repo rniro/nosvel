@@ -14,6 +14,14 @@ import {
   analyzeLibraryQuality,
   fixTrackMetadata,
 } from "../libraryQuality.js";
+import {
+  matchesSearch,
+  normalizeLibrarySort,
+  searchTokens,
+  sortLibraryAlbums,
+  sortLibrarySongs,
+} from "../librarySearch.js";
+import { loadState } from "./subsonic.js";
 
 export function registerLibrary(app: Hono, ctx: PortalContext): void {
   const { deps, current, reportPortalError, notifyMember } = ctx;
@@ -63,6 +71,14 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
     if (!song) return c.html(page("曲の詳細", '<p class="msg">曲が見つかりませんでした。</p>'), 404);
     const catalogTrack = getLibraryTrack(deps.db, member.id, song.id);
     const streamSrc = "/share/library/stream/" + esc(song.id) + (deps.issueStreamToken ? "?token=" + encodeURIComponent(deps.issueStreamToken(member.id, song.id)) : "");
+    const state = loadState(deps.db, member.id);
+    const starred = state.stars.has(song.id);
+    const rating = state.ratings.get(song.id) ?? 0;
+    const playCount = state.plays.get(song.id)?.count ?? 0;
+    const interactionHtml = `<h2>お気に入り・評価</h2>
+<p>${starred ? "★ お気に入り" : "☆ お気に入り未登録"} ｜ 評価: ${rating > 0 ? `${rating} / 5` : "未評価"} ｜ 再生回数: ${playCount}</p>
+<form method="post" action="/share/library/song/${esc(song.id)}/star" class="inline"><input type="hidden" name="action" value="${starred ? "unstar" : "star"}"><button type="submit">${starred ? "お気に入りから外す" : "お気に入りに追加"}</button></form>
+<form method="post" action="/share/library/song/${esc(song.id)}/rating" class="inline"><label>評価<select name="rating"><option value="0"${rating === 0 ? " selected" : ""}>未評価</option>${[1,2,3,4,5].map((n) => `<option value="${n}"${rating === n ? " selected" : ""}>${n}</option>`).join("")}</select></label><button type="submit">保存</button></form>`;
     const playlists = listPlaylists(deps.db, member.id);
     const playlistForm = playlists.length
       ? `<h2>プレイリスト</h2><form method="post" action="/share/lists/add-track"><input type="hidden" name="trackId" value="${esc(song.id)}"><input type="hidden" name="returnTo" value="song"><label>追加先<select name="playlistId" required>${playlists.map((pl) => `<option value="${esc(pl.id)}">${esc(pl.name)}</option>`).join("")}</select></label><button type="submit">追加</button></form>`
@@ -88,7 +104,8 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
 <p><a href="/share/library">ライブラリへ戻る</a> ｜ <a href="/share/library/quality">データ品質チェック</a></p>
 <h2>${esc(song.title)}</h2>
 <p>${esc(song.artist)} / ${esc(song.album)}</p>
-<audio controls preload="metadata" src="${streamSrc}"></audio>
+<audio controls preload="metadata" data-track-id="${esc(song.id)}" src="${streamSrc}"></audio>
+${interactionHtml}
 ${playlistForm}
 ${metadataForm}
 <h2>歌詞</h2>
@@ -126,6 +143,69 @@ ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞フ
     }
     deps.audit?.(member.id, "library.metadata", id);
     return c.redirect(`/share/library/song/${encodeURIComponent(id)}`, 303);
+  }));
+
+  app.post("/share/library/song/:id/star", authed(current, async (c, member) => {
+    const id = c.req.param("id")!;
+    if (!getLibraryTrack(deps.db, member.id, id)) return c.html(page("曲の詳細", '<p class="msg">曲が見つかりませんでした。</p>'), 404);
+    const form = await c.req.parseBody();
+    const action = String(form.action ?? "star");
+    if (action === "unstar") {
+      deps.db.prepare("DELETE FROM subsonic_stars WHERE member_id = ? AND item_id = ?").run(member.id, id);
+    } else {
+      deps.db.prepare(
+        "INSERT INTO subsonic_stars (member_id, item_id, starred_at) VALUES (?, ?, ?) ON CONFLICT(member_id, item_id) DO UPDATE SET starred_at = excluded.starred_at",
+      ).run(member.id, id, new Date().toISOString());
+    }
+    deps.audit?.(member.id, action === "unstar" ? "library.unstar" : "library.star", id);
+    return c.redirect(`/share/library/song/${encodeURIComponent(id)}`, 303);
+  }));
+
+  app.post("/share/library/song/:id/rating", authed(current, async (c, member) => {
+    const id = c.req.param("id")!;
+    if (!getLibraryTrack(deps.db, member.id, id)) return c.html(page("曲の詳細", '<p class="msg">曲が見つかりませんでした。</p>'), 404);
+    const form = await c.req.parseBody();
+    const rating = Number(form.rating);
+    if (!Number.isInteger(rating) || rating < 0 || rating > 5) return c.html(page("曲の詳細", '<p class="msg">評価は0〜5で指定してください。</p>'), 400);
+    if (rating === 0) deps.db.prepare("DELETE FROM subsonic_ratings WHERE member_id = ? AND item_id = ?").run(member.id, id);
+    else deps.db.prepare(
+      "INSERT INTO subsonic_ratings (member_id, item_id, rating, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(member_id, item_id) DO UPDATE SET rating = excluded.rating, updated_at = excluded.updated_at",
+    ).run(member.id, id, rating, new Date().toISOString());
+    deps.audit?.(member.id, "library.rating", `${id}:${rating}`);
+    return c.redirect(`/share/library/song/${encodeURIComponent(id)}`, 303);
+  }));
+
+  app.post("/share/library/song/:id/play", authed(current, async (c, member) => {
+    const id = c.req.param("id")!;
+    if (!getLibraryTrack(deps.db, member.id, id)) return c.json({ ok: false }, 404);
+    deps.db.prepare("INSERT INTO subsonic_play_history (member_id, track_id, played_at) VALUES (?, ?, ?)").run(member.id, id, new Date().toISOString());
+    return c.json({ ok: true });
+  }));
+
+  app.get("/share/favorites", authed(current, async (c, member) => {
+    const tracks = listLibraryTracks(deps.db, member.id);
+    const state = loadState(deps.db, member.id);
+    const starred = tracks.filter((t) => state.stars.has(t.id)).sort((a, b) => String(state.stars.get(b.id)).localeCompare(String(state.stars.get(a.id))));
+    const rated = tracks.filter((t) => (state.ratings.get(t.id) ?? 0) > 0).sort((a, b) => (state.ratings.get(b.id) ?? 0) - (state.ratings.get(a.id) ?? 0));
+    const history = deps.db.prepare(
+      `SELECT h.track_id, h.played_at, t.title, t.artist, t.album
+         FROM subsonic_play_history h JOIN library_tracks t ON t.id = h.track_id
+        WHERE h.member_id = ? AND t.member_id = ? AND t.deleted_at IS NULL
+        ORDER BY h.played_at DESC, h.id DESC LIMIT 50`,
+    ).all(member.id, member.id) as { track_id: string; played_at: string; title: string; artist: string; album: string }[];
+    const trackItem = (t: { id: string; title: string; artist: string; album: string }, extra = "") =>
+      `<li><a href="/share/library/song/${esc(t.id)}">${esc(t.artist)} — ${esc(t.title)}</a> / ${esc(t.album)}${extra}</li>`;
+    const starredHtml = starred.length ? `<ul>${starred.map((t) => trackItem(t)).join("")}</ul>` : '<p class="hint">お気に入りはまだありません。</p>';
+    const ratedHtml = rated.length ? `<ul>${rated.map((t) => trackItem(t, ` <span class="hint">評価 ${state.ratings.get(t.id)} / 5</span>`)).join("")}</ul>` : '<p class="hint">評価した曲はまだありません。</p>';
+    const historyHtml = history.length ? `<ul>${history.map((h) => `<li><a href="/share/library/song/${esc(h.track_id)}">${esc(h.artist)} — ${esc(h.title)}</a> / ${esc(h.album)} <span class="hint">${esc(new Date(h.played_at).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }))}</span></li>`).join("")}</ul>` : '<p class="hint">再生履歴はまだありません。</p>';
+    return c.html(page("お気に入り・再生履歴", `
+<p>ログイン中: <strong>${esc(member.username)}</strong> ｜ <a href="/share/library">ライブラリ</a> ｜ <a href="/share/lists">プレイリスト</a></p>
+<h2>お気に入り（${starred.length}曲）</h2>
+${starredHtml}
+<h2>評価した曲（${rated.length}曲）</h2>
+${ratedHtml}
+<h2>最近の再生（最新${history.length}件）</h2>
+${historyHtml}`));
   }));
 
   app.get("/share/library/quality", authed(current, async (c, member) => {
@@ -211,12 +291,15 @@ ${trackList}`));
 
   app.get("/share/library", authed(current, async (c, member) => {
     const q = (c.req.query("q") ?? "").trim();
+    const tokens = searchTokens(q);
+    const sortRaw = c.req.query("sort") ?? "default";
+    const sort = normalizeLibrarySort(sortRaw);
     const pageRaw = Number(c.req.query("page") ?? "1");
     const pageNumber = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
     const PAGE_SIZE = 50;
     const deletedNotice = c.req.query("deleted") === "1" ? '<p class="msg">曲を削除しました。</p>' : "";
     let albums: { id: string; name: string; artist: string; songCount?: number }[] = [];
-    let songs: { id: string; title: string; artist: string; album: string }[] = [];
+    let songs: { id: string; title: string; artist: string; album: string; albumArtist?: string; date?: string; genre?: string; addedAt?: string }[] = [];
     if (deps.library) {
       try {
         const res = await Promise.all([deps.library.albums(member.id), deps.library.songs(member.id)]);
@@ -226,20 +309,18 @@ ${trackList}`));
         return c.html(page("ライブラリ", '<p class="msg">ライブラリの取得に失敗しました。</p>'), 502);
       }
     }
-    const needle = q.toLowerCase();
-    const hit = (v: string) => !needle || v.toLowerCase().includes(needle);
-    const fa = albums.filter((a) => hit(a.name) || hit(a.artist));
-    const fs = songs.filter((s) => hit(s.title) || hit(s.artist) || hit(s.album));
+    const fa = sortLibraryAlbums(albums.filter((a) => matchesSearch([a.name, a.artist], tokens)), sort);
+    const fs = sortLibrarySongs(songs.filter((s) => matchesSearch([s.title, s.artist, s.album, s.albumArtist, s.date, s.genre], tokens)), sort);
     const songTotalPages = Math.max(1, Math.ceil(fs.length / PAGE_SIZE));
     const albumTotalPages = Math.max(1, Math.ceil(fa.length / PAGE_SIZE));
     const totalPages = Math.max(songTotalPages, albumTotalPages);
     const pageNumberSafe = Math.min(pageNumber, totalPages);
     const songPage = fs.slice((pageNumberSafe - 1) * PAGE_SIZE, pageNumberSafe * PAGE_SIZE);
     const albumPage = fa.slice((pageNumberSafe - 1) * PAGE_SIZE, pageNumberSafe * PAGE_SIZE);
-    const pageHref = (p: number) => `/share/library?q=${encodeURIComponent(q)}&page=${p}`;
+    const pageHref = (p: number) => `/share/library?q=${encodeURIComponent(q)}&sort=${encodeURIComponent(sort === "default" ? "" : sort)}&page=${p}`;
     const songPager = totalPages > 1 ? `<p class="bulk-actions">${pageNumberSafe > 1 ? `<a href="${esc(pageHref(pageNumberSafe - 1))}">前のページ</a>` : ""}<span class="hint">${pageNumberSafe} / ${totalPages}</span>${pageNumberSafe < totalPages ? `<a href="${esc(pageHref(pageNumberSafe + 1))}">次のページ</a>` : ""}</p>` : "";
     const artistMap = new Map<string, number>();
-    for (const a of albums) if (hit(a.artist)) artistMap.set(a.artist, (artistMap.get(a.artist) ?? 0) + 1);
+    for (const a of albums) if (matchesSearch([a.artist, a.name], tokens)) artistMap.set(a.artist, (artistMap.get(a.artist) ?? 0) + 1);
     const artists = [...artistMap.entries()].map(([name, n]) => `<li>${esc(name)}（${n}アルバム）</li>`).join("");
     const albumHtml = fa.length ? `<ul>${albumPage.map((a) => `<li>${esc(a.artist)} — ${esc(a.name)}${a.songCount ? `（${a.songCount}曲）` : ""}</li>`).join("")}</ul>` : '<p class="hint">該当するアルバムはありません。</p>';
     const songHtml = fs.length ? `<p class="hint">${fs.length} 曲</p><ul>${songPage.map((s) => `<li><img src="/share/library/cover/${esc(s.id)}" alt="" width="40" height="40" loading="lazy"> ${esc(s.artist)} — <a href="/share/library/song/${esc(s.id)}">${esc(s.title)}</a> / ${esc(s.album)} <form method="post" action="/share/library/delete" class="inline"><input type="hidden" name="songId" value="${esc(s.id)}"><button type="submit">削除</button></form></li>`).join("")}</ul>${songPager}` : '<p class="hint">該当する曲はありません。</p>';
@@ -255,9 +336,16 @@ ${trackList}`));
       : "";
     return c.html(page("ライブラリ検索", `
 ${deletedNotice}
-<p>ログイン中: <strong>${esc(member.username)}</strong> ｜ <a href="/share/add">曲を追加</a> ｜ <a href="/share/library/quality">データ品質チェック</a></p>
+<p>ログイン中: <strong>${esc(member.username)}</strong> ｜ <a href="/share/add">曲を追加</a> ｜ <a href="/share/favorites">お気に入り・履歴</a> ｜ <a href="/share/library/quality">データ品質チェック</a></p>
 <form method="get" action="/share/library">
-  <label>曲・アーティスト・アルバムを検索<input name="q" value="${esc(q)}"></label>
+  <label>曲・アーティスト・アルバムを検索（スペース区切りで複数条件）<input name="q" value="${esc(q)}"></label>
+  <label>並び順<select name="sort">
+    <option value=""${sort === "default" ? " selected" : ""}>標準</option>
+    <option value="title"${sort === "title" ? " selected" : ""}>曲名</option>
+    <option value="artist"${sort === "artist" ? " selected" : ""}>アーティスト</option>
+    <option value="album"${sort === "album" ? " selected" : ""}>アルバム</option>
+    <option value="newest"${sort === "newest" ? " selected" : ""}>追加日が新しい順</option>
+  </select></label>
   <button type="submit">検索</button>
 </form>
 <h2>アーティスト</h2>

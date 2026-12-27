@@ -286,6 +286,7 @@ export function migrate(db: DatabaseSync): void {
       id TEXT PRIMARY KEY,
       playlist_id TEXT NOT NULL REFERENCES playlists(id),
       track_id TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
       added_at TEXT NOT NULL,
       UNIQUE(playlist_id, track_id)
     );
@@ -428,6 +429,7 @@ export function migrate(db: DatabaseSync): void {
   ensureColumn(db, "playlists", "comment", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "playlists", "public", "INTEGER NOT NULL DEFAULT 1");
   migratePlaylistItems(db);
+  ensureColumn(db, "playlist_items", "position", "INTEGER NOT NULL DEFAULT 0");
 }
 
 function migratePlaylistItems(db: DatabaseSync): void {
