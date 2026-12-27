@@ -73,7 +73,7 @@ function streamResponse(path: string, requestRange: string | undefined, size: nu
 export type CloudMemberLibrary = {
   albums(memberId: string): Promise<{ id: string; name: string; artist: string; songCount?: number }[]>;
   songs(memberId: string): Promise<{ id: string; title: string; artist: string; album: string }[]>;
-  song(memberId: string, songId: string): Promise<{ id: string; title: string; artist: string; album: string; duration?: number; lyrics: string; hasLyrics: boolean } | null>;
+  song(memberId: string, songId: string): Promise<{ id: string; title: string; artist: string; album: string; genre?: string; duration?: number; lyrics: string; hasLyrics: boolean } | null>;
   stream(memberId: string, songId: string, range?: string): Promise<Response | null>;
   deleteSong(memberId: string, songId: string): Promise<boolean>;
   deleteMemberData(memberId: string): Promise<void>;
@@ -106,6 +106,7 @@ export function createCloudMemberLibrary(deps: {
         title: track.title,
         artist: track.artist,
         album: track.album,
+        genre: track.genre,
         ...(track.durationSec !== null ? { duration: track.durationSec } : {}),
         lyrics: track.lyrics,
         hasLyrics: track.hasLyrics,
@@ -158,7 +159,7 @@ export function createCloudIngest(deps: {
     memberId: string,
     rootDir: string,
     sourcePath: string,
-    meta: { title: string; artist: string; album: string; hasArt: boolean; hasLyrics: boolean; readLyrics: boolean },
+    meta: { title: string; artist: string; album: string; albumArtist?: string; date?: string; genre?: string; trackNo?: number | null; hasArt: boolean; hasLyrics: boolean; readLyrics: boolean },
   ): Promise<{ id: string; title: string; artist: string; album: string; hasLyrics: boolean }> => {
     const full = safeExistingFile(rootDir, sourcePath);
     if (!full) throw new Error("invalid processed file");
@@ -177,6 +178,10 @@ export function createCloudIngest(deps: {
         title: meta.title || "Unknown",
         artist: meta.artist || "Unknown",
         album: meta.album || "Unknown",
+        albumArtist: meta.albumArtist?.trim() || meta.artist || "Unknown",
+        date: meta.date ?? "",
+        genre: meta.genre?.trim() || "Other",
+        trackNo: typeof meta.trackNo === "number" && Number.isFinite(meta.trackNo) ? meta.trackNo : null,
         hasArt: meta.hasArt,
         hasLyrics,
         lyrics,
@@ -200,6 +205,10 @@ export function createCloudIngest(deps: {
         title: result.title,
         artist: result.artist,
         album: result.album,
+        albumArtist: result.albumArtist,
+        date: result.date,
+        genre: result.genre,
+        trackNo: result.trackNo ?? null,
         hasArt: Boolean(result.hasArt),
         hasLyrics: Boolean(result.hasLyrics),
         readLyrics: true,

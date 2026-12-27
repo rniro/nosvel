@@ -7,6 +7,10 @@ export type TrackResult = {
   title: string;
   artist: string;
   album: string;
+  albumArtist?: string;
+  date?: string;
+  genre?: string;
+  trackNo?: number | null;
   hasArt: boolean;
   hasLyrics: boolean;
 };

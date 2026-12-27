@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { page, esc } from "./html.js";
 import { authed, type PortalContext, type PortalDeps } from "./context.js";
 import { findActiveById } from "../members.js";
+import { updateLibraryTrackGenre } from "../libraryCatalog.js";
 
 export function registerLibrary(app: Hono, ctx: PortalContext): void {
   const { deps, current, reportPortalError, notifyMember } = ctx;
@@ -55,8 +56,27 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
 <h2>${esc(song.title)}</h2>
 <p>${esc(song.artist)} / ${esc(song.album)}</p>
 <audio controls preload="metadata" src="${streamSrc}"></audio>
+<h2>ジャンル</h2>
+<form method="post" action="/share/library/song/${esc(song.id)}/genre">
+  <label>ジャンル<input name="genre" value="${esc(song.genre ?? "")}" maxlength="50" required></label>
+  <button type="submit">保存</button>
+</form>
 <h2>歌詞</h2>
 ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞ファイルはありません。</p>'}`));
+  }));
+
+  app.post("/share/library/song/:id/genre", authed(current, async (c, member) => {
+    const id = c.req.param("id")!;
+    const form = await c.req.parseBody();
+    const raw = String(form.genre ?? "").trim();
+    if (raw.length < 1 || raw.length > 50) {
+      return c.html(page("曲の詳細", '<p class="msg">ジャンルは1〜50文字で入力してください。</p>'), 400);
+    }
+    if (!updateLibraryTrackGenre(deps.db, member.id, id, raw)) {
+      return c.html(page("曲の詳細", '<p class="msg">曲が見つかりませんでした。</p>'), 404);
+    }
+    deps.audit?.(member.id, "library.genre", `${id}:${raw.slice(0, 50)}`);
+    return c.redirect(`/share/library/song/${encodeURIComponent(id)}`, 303);
   }));
 
   app.get("/share/library/stream/:id", async (c) => {

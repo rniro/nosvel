@@ -205,7 +205,7 @@ def itunes_lookup(artist: str, title: str) -> dict:
         import requests
         from urllib.parse import urlencode
         url = "https://itunes.apple.com/search?" + urlencode({
-            "term": f"{artist} {title}", "entity": "song", "limit": 5, "country": "JP",
+            "term": f"{artist} {title}", "entity": "song", "limit": 5, "country": "JP", "lang": "ja_jp",
         })
         res = requests.get(url, timeout=8, headers={"User-Agent": "Nosvel/1.0"})
         if res.status_code != 200:
@@ -551,6 +551,10 @@ def main():
         "title": title,
         "artist": artist,
         "album": album,
+        "albumArtist": group_artist,
+        "date": date,
+        "genre": genre if genre and genre.lower() != "music" else "",
+        "trackNo": int(track_no) if str(track_no).isdigit() else None,
         "hasArt": has_art,
         "hasLyrics": has_lyrics,
     }, ensure_ascii=False))

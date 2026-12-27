@@ -15,19 +15,23 @@ describe("ytdlp", () => {
     ]);
   });
 
-  it("searches only YouTube Music songs", async () => {
+  it("searches YouTube videos with Japanese locale and metadata", async () => {
     let args: string[] = [];
     const yt = createYtDlp({ run: async (_bin, a) => {
       args = a;
       return { stdout: JSON.stringify({ entries: [
-        { ie_key: "YoutubeTab", id: "UCabc", url: "https://music.youtube.com/browse/UCabc" },
-        { ie_key: "Youtube", id: "abcdefghijk", title: "Song A", url: "https://music.youtube.com/watch?v=abcdefghijk" },
+        { id: "UCabc", title: "bad id" },
+        { id: "abcdefghijk", title: "Song A", channel: "Artist A", duration: 213, view_count: 1000, thumbnails: [{ url: "https://i.ytimg.com/a.jpg", width: 320 }] },
       ] }), stderr: "" };
     } });
     const res = await yt.search("hello", 3);
-    expect(args[args.length - 1]).toContain("music.youtube.com/search");
-    expect(args[args.length - 1]).toContain("sp=EgWKAQII");
-    expect(res).toEqual([{ url: "https://www.youtube.com/watch?v=abcdefghijk", title: "Song A", uploader: "", durationSec: 0, videoId: "abcdefghijk" }]);
+    expect(args[args.length - 1]).toBe("ytsearch3:hello");
+    expect(args).toContain("youtube:lang=ja");
+    expect(args).toContain("Accept-Language:ja-JP,ja;q=0.9");
+    expect(res).toEqual([{
+      url: "https://www.youtube.com/watch?v=abcdefghijk", title: "Song A", uploader: "Artist A",
+      durationSec: 213, thumbnail: "https://i.ytimg.com/a.jpg", videoId: "abcdefghijk", viewCount: 1000,
+    }]);
   });
 
   it("downloads m4a with thumbnail into per-job workdir", async () => {
@@ -142,8 +146,9 @@ describe("ytdlp", () => {
     let args: string[] = [];
     const yt = createYtDlp({ run: async (_bin, a) => { args = a; return { stdout: '{"entries":[]}', stderr: "" }; } });
     await yt.search("hello");
-    expect(args[args.length - 1]).toContain("music.youtube.com/search");
-    expect(args).toContain("20");
+    expect(args[args.length - 1]).toBe("ytsearch20:hello");
+    expect(args).toContain("--playlist-end");
+    expect(args[args.indexOf("--playlist-end") + 1]).toBe("20");
   });
 
   it("searches artists and albums and fetches album tracks", async () => {

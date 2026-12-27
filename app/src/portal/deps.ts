@@ -63,7 +63,7 @@ export type LibraryPortalDeps = {
     albums(memberId: string): Promise<{ id: string; name: string; artist: string; songCount?: number }[]>;
     songs(memberId: string): Promise<{ id: string; title: string; artist: string; album: string }[]>;
     deleteSong?: (memberId: string, songId: string) => Promise<boolean>;
-    song?: (memberId: string, songId: string) => Promise<{ id: string; title: string; artist: string; album: string; duration?: number; lyrics: string; hasLyrics: boolean } | null>;
+    song?: (memberId: string, songId: string) => Promise<{ id: string; title: string; artist: string; album: string; genre?: string; duration?: number; lyrics: string; hasLyrics: boolean } | null>;
     stream?: (memberId: string, songId: string, range?: string) => Promise<Response | null>;
   };
   issueStreamToken?: (memberId: string, songId: string) => string;

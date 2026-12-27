@@ -137,6 +137,7 @@ export function normalizeYoutubeChannelInput(raw: string): string | null {
   return `https://www.youtube.com${base}/videos`;
 }
 
+const LOCALE_ARGS = ["--extractor-args", "youtube:lang=ja", "--add-header", "Accept-Language:ja-JP,ja;q=0.9"];
 export const CHANNEL_FETCH_LIMIT = 2000;
 export const MAX_PLAYLIST_ITEMS = 20;
 export type ArtistCandidate = { id: string; name: string; channelUrl: string };
@@ -154,26 +155,37 @@ export function createYtDlp(opts: { run?: RunFn; bin?: string } = {}) {
   const bin = opts.bin ?? "yt-dlp";
   return {
     async search(query: string, limit = 20): Promise<Candidate[]> {
-      const url = `https://music.youtube.com/search?q=${encodeURIComponent(query)}&sp=EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D`;
       const { stdout } = await run(bin, [
         "--flat-playlist",
         "--dump-single-json",
         "--no-warnings",
         "--playlist-end",
         String(limit),
-        url,
+        ...LOCALE_ARGS,
+        `ytsearch${limit}:${query}`,
       ]);
       const data = JSON.parse(stdout) as { entries?: Record<string, unknown>[] };
-      return (data.entries ?? [])
-        .filter((e) => e.ie_key === "Youtube" && typeof e.id === "string" && /^[A-Za-z0-9_-]{11}$/.test(e.id))
-        .map((e) => ({
-          url: `https://www.youtube.com/watch?v=${e.id}`,
-          title: String(e.title ?? "(no title)"),
-          uploader: String(e.channel ?? e.uploader ?? ""),
-          durationSec: 0,
-          videoId: String(e.id),
-        }))
-        .slice(0, limit);
+      const out: Candidate[] = [];
+      const seen = new Set<string>();
+      for (const e of data.entries ?? []) {
+        if (!e || typeof e !== "object") continue;
+        const id = typeof e.id === "string" ? e.id : "";
+        if (!/^[A-Za-z0-9_-]{11}$/.test(id) || seen.has(id)) continue;
+        const candidate = toCandidate({
+          ...e,
+          url: `https://www.youtube.com/watch?v=${id}`,
+          title: e.title ?? "(no title)",
+          uploader: e.channel ?? e.uploader ?? "",
+          duration: typeof e.duration === "number" ? e.duration : 0,
+        });
+        candidate.url = `https://www.youtube.com/watch?v=${id}`;
+        if (!candidate.videoId) candidate.videoId = id;
+        if (candidate.durationSec <= 0) candidate.durationSec = 0;
+        seen.add(id);
+        out.push(candidate);
+        if (out.length >= limit) break;
+      }
+      return out;
     },
     async fetchChannel(channelUrl: string, limit = CHANNEL_FETCH_LIMIT): Promise<ChannelFetchResult> {
       const normalized = normalizeYoutubeChannelInput(channelUrl);
@@ -204,8 +216,8 @@ export function createYtDlp(opts: { run?: RunFn; bin?: string } = {}) {
       };
     },
     async searchArtists(query: string, limit = 8): Promise<ArtistCandidate[]> {
-      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAg%253D%253D`;
-      const { stdout } = await run(bin, ["--flat-playlist", "--dump-single-json", "--no-warnings", "--playlist-end", String(limit), url]);
+      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAg%253D%253D&hl=ja&gl=JP`;
+      const { stdout } = await run(bin, ["--flat-playlist", "--dump-single-json", "--no-warnings", "--playlist-end", String(limit), ...LOCALE_ARGS, url]);
       const data = JSON.parse(stdout) as { entries?: Record<string, unknown>[] };
       const out: ArtistCandidate[] = [];
       const seen = new Set<string>();
@@ -224,8 +236,8 @@ export function createYtDlp(opts: { run?: RunFn; bin?: string } = {}) {
       return out;
     },
     async searchAlbums(query: string, limit = 5): Promise<AlbumCandidate[]> {
-      const url = `https://music.youtube.com/search?q=${encodeURIComponent(query)}`;
-      const { stdout } = await run(bin, ["--flat-playlist", "--dump-single-json", "--no-warnings", "--playlist-end", "30", url]);
+      const url = `https://music.youtube.com/search?q=${encodeURIComponent(query)}&hl=ja&gl=JP`;
+      const { stdout } = await run(bin, ["--flat-playlist", "--dump-single-json", "--no-warnings", "--playlist-end", "30", ...LOCALE_ARGS, url]);
       const data = JSON.parse(stdout) as { entries?: Record<string, unknown>[] };
       const ids: string[] = [];
       for (const e of data.entries ?? []) {

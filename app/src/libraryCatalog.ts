@@ -207,3 +207,16 @@ export function deleteLibraryTrack(db: DatabaseSync, memberId: string, id: strin
     .run(at, at, id, memberId);
   return Number(res.changes) === 1;
 }
+export function updateLibraryTrackGenre(
+  db: DatabaseSync,
+  memberId: string,
+  id: string,
+  genre: string,
+): boolean {
+  const value = genre.trim().slice(0, 50) || "Other";
+  const now = new Date().toISOString();
+  const res = db
+    .prepare("UPDATE library_tracks SET genre = ?, updated_at = ? WHERE id = ? AND member_id = ? AND deleted_at IS NULL")
+    .run(value, now, id, memberId);
+  return Number(res.changes) === 1;
+}
