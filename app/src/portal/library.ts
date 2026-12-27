@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { page, esc } from "./html.js";
 import { authed, type PortalContext, type PortalDeps } from "./context.js";
 import { findActiveById } from "../members.js";
+import { listPlaylists } from "../playlists.js";
 import {
   getLibraryTrack,
   listLibraryTracks,
@@ -62,6 +63,10 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
     if (!song) return c.html(page("曲の詳細", '<p class="msg">曲が見つかりませんでした。</p>'), 404);
     const catalogTrack = getLibraryTrack(deps.db, member.id, song.id);
     const streamSrc = "/share/library/stream/" + esc(song.id) + (deps.issueStreamToken ? "?token=" + encodeURIComponent(deps.issueStreamToken(member.id, song.id)) : "");
+    const playlists = listPlaylists(deps.db, member.id);
+    const playlistForm = playlists.length
+      ? `<h2>プレイリスト</h2><form method="post" action="/share/lists/add-track"><input type="hidden" name="trackId" value="${esc(song.id)}"><input type="hidden" name="returnTo" value="song"><label>追加先<select name="playlistId" required>${playlists.map((pl) => `<option value="${esc(pl.id)}">${esc(pl.name)}</option>`).join("")}</select></label><button type="submit">追加</button></form>`
+      : '<h2>プレイリスト</h2><p class="hint">プレイリストがありません。<a href="/share/lists">作成する</a></p>';
     const metadataForm = catalogTrack ? `
 <h2>メタデータ</h2>
 <form method="post" action="/share/library/song/${esc(song.id)}/metadata">
@@ -84,6 +89,7 @@ export function registerLibrary(app: Hono, ctx: PortalContext): void {
 <h2>${esc(song.title)}</h2>
 <p>${esc(song.artist)} / ${esc(song.album)}</p>
 <audio controls preload="metadata" src="${streamSrc}"></audio>
+${playlistForm}
 ${metadataForm}
 <h2>歌詞</h2>
 ${song.hasLyrics ? `<pre>${esc(song.lyrics)}</pre>` : '<p class="hint">歌詞ファイルはありません。</p>'}`));

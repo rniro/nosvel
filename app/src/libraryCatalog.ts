@@ -205,6 +205,9 @@ export function deleteLibraryTrack(db: DatabaseSync, memberId: string, id: strin
   const res = db
     .prepare("UPDATE library_tracks SET deleted_at = ?, updated_at = ? WHERE id = ? AND member_id = ? AND deleted_at IS NULL")
     .run(at, at, id, memberId);
+  if (Number(res.changes) === 1) {
+    db.prepare("DELETE FROM playlist_items WHERE track_id = ? AND playlist_id IN (SELECT id FROM playlists WHERE member_id = ?)").run(id, memberId);
+  }
   return Number(res.changes) === 1;
 }
 

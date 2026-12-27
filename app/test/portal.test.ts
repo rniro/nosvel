@@ -1281,3 +1281,62 @@ describe("library data quality", () => {
     });
   });
 });
+
+
+describe("library playlists", () => {
+  it("creates a playlist from the portal, adds a library track and streams it", async () => {
+    const library = {
+      albums: vi.fn(async () => []),
+      songs: vi.fn(async () => []),
+      song: vi.fn(async (_memberId: string, id: string) => ({
+        id, title: "Playlist Song", artist: "Artist", album: "Album", genre: "J-Pop", lyrics: "", hasLyrics: false,
+      })),
+      stream: vi.fn(async () => new Response("audio")),
+    };
+    const { app, db, admin, sessions } = setup({ library });
+    const track = createLibraryTrack(db, {
+      memberId: admin.id,
+      title: "Playlist Song", artist: "Artist", album: "Album", albumArtist: "Artist",
+      genre: "J-Pop", trackNo: 1, hasArt: false, hasLyrics: false,
+      ext: ".m4a", mimeType: "audio/mp4", objectKey: "member/admin/tracks/p.m4a", sizeBytes: 100, sha256: "c".repeat(64),
+    });
+    const cookie = await loginCookie(app);
+    const created = await app.request("/share/lists/create", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+      body: "name=" + encodeURIComponent("夜のリスト"),
+    });
+    expect(created.status).toBe(303);
+    const loc = created.headers.get("location")!;
+    expect(loc).toMatch(/^\/share\/lists\//);
+    const playlistId = loc.split("/").pop()!;
+    const detail = await app.request("/share/lists/" + playlistId, { headers: { cookie } });
+    expect(detail.status).toBe(200);
+    const detailHtml = await detail.text();
+    expect(detailHtml).toContain("夜のリスト");
+    expect(detailHtml).toContain("Playlist Song");
+    const added = await app.request("/share/lists/add-track", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+      body: "playlistId=" + encodeURIComponent(playlistId) + "&trackId=" + encodeURIComponent(track.id) + "&returnTo=song",
+    });
+    expect(added.status).toBe(303);
+    expect(added.headers.get("location")).toBe("/share/library/song/" + track.id);
+    const after = await (await app.request("/share/lists/" + playlistId, { headers: { cookie } })).text();
+    expect(after).toContain("Playlist Song");
+    expect(after).toContain("/share/library/song/" + track.id);
+    expect(after).toContain("/share/library/stream/" + track.id);
+    expect(after).toContain("<audio controls");
+    const song = await app.request("/share/library/song/" + track.id, { headers: { cookie } });
+    expect(song.status).toBe(200);
+    expect(await song.text()).toContain('action="/share/lists/add-track"');
+    const bob = createMember(db, { navidromeUserId: "nd-bob-pl", username: "bobpl" });
+    const bobCookie = "mc_session=" + sessions.issue(bob.id);
+    const forbidden = await app.request("/share/lists/add-track", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: bobCookie },
+      body: "playlistId=" + encodeURIComponent(playlistId) + "&trackId=" + encodeURIComponent(track.id),
+    });
+    expect(forbidden.status).toBe(400);
+  });
+});

@@ -283,7 +283,7 @@ export function migrate(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS playlist_items (
       id TEXT PRIMARY KEY,
       playlist_id TEXT NOT NULL REFERENCES playlists(id),
-      track_id TEXT NOT NULL REFERENCES added_tracks(id),
+      track_id TEXT NOT NULL,
       added_at TEXT NOT NULL,
       UNIQUE(playlist_id, track_id)
     );
@@ -408,6 +408,36 @@ export function migrate(db: DatabaseSync): void {
   ensureColumn(db, "library_tracks", "sample_rate", "INTEGER");
   ensureColumn(db, "library_tracks", "channels", "INTEGER");
   ensureColumn(db, "library_tracks", "disc_no", "INTEGER");
+  migratePlaylistItems(db);
+}
+
+function migratePlaylistItems(db: DatabaseSync): void {
+  const fks = db.prepare("PRAGMA foreign_key_list(playlist_items)").all() as { table: string }[];
+  if (!fks.some((fk) => fk.table === "added_tracks")) return;
+  db.exec("PRAGMA foreign_keys = OFF");
+  try {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE playlist_items_new (
+        id TEXT PRIMARY KEY,
+        playlist_id TEXT NOT NULL REFERENCES playlists(id),
+        track_id TEXT NOT NULL,
+        added_at TEXT NOT NULL,
+        UNIQUE(playlist_id, track_id)
+      );
+      INSERT OR IGNORE INTO playlist_items_new (id, playlist_id, track_id, added_at)
+        SELECT id, playlist_id, track_id, added_at FROM playlist_items;
+      DROP TABLE playlist_items;
+      ALTER TABLE playlist_items_new RENAME TO playlist_items;
+      CREATE INDEX IF NOT EXISTS idx_playlist_items_playlist ON playlist_items(playlist_id, added_at);
+      COMMIT;
+    `);
+  } catch (err) {
+    try { db.exec("ROLLBACK"); } catch {}
+    throw err;
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON");
+  }
 }
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {

@@ -1060,7 +1060,6 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       for (const songId of raw.getAll("songId")) {
         const track = getLibraryTrack(deps.db, member.id, songId);
         if (!track) continue;
-        ensureAddedTrack(deps.db, member.id, track);
         addPlaylistItem(deps.db, member.id, created.id, track.id);
       }
       const pl = getPlaylist(deps.db, created.id)!;
@@ -1077,7 +1076,6 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       for (const songId of raw.getAll("songIdToAdd")) {
         const track = getLibraryTrack(deps.db, member.id, songId);
         if (!track) continue;
-        ensureAddedTrack(deps.db, member.id, track);
         addPlaylistItem(deps.db, member.id, id, track.id);
       }
       const removeIndexes = raw.getAll("songIndexToRemove").map(Number).filter((n) => Number.isInteger(n) && n >= 0);
@@ -1316,22 +1314,6 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
 
     return subsonicError(70, "Requested data was not found");
   });
-}
-
-function ensureAddedTrack(db: DatabaseSync, memberId: string, track: LibraryTrack): void {
-  db.prepare(
-    "INSERT OR IGNORE INTO added_tracks (id, member_id, job_id, url, title, artist, album, has_art, has_lyrics, added_at) VALUES (?, ?, 'library', ?, ?, ?, ?, ?, ?, ?)",
-  ).run(
-    track.id,
-    memberId,
-    track.objectKey,
-    track.title,
-    track.artist,
-    track.album,
-    track.hasArt ? 1 : 0,
-    track.hasLyrics ? 1 : 0,
-    track.addedAt,
-  );
 }
 
 function playlistLibTracks(db: DatabaseSync, memberId: string, playlistId: string): { itemId: string; track: LibraryTrack }[] {

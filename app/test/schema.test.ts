@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "../src/db.js";
 import { migrate } from "../src/schema.js";
+import { createMember } from "../src/members.js";
 
 describe("migrate", () => {
   it("creates the tables and is idempotent", () => {
@@ -40,5 +41,33 @@ describe("migrate", () => {
     expect(() => db.prepare(
       "INSERT INTO shared_tracks (id,title,artist,added_by,created_at) VALUES ('t','T','A','nobody','2026-01-01')"
     ).run()).toThrow();
+  });
+
+  it("migrates playlist_items to allow library tracks without added_tracks mirrors", () => {
+    const db = openDb(":memory:");
+    migrate(db);
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.exec(`
+      DROP TABLE playlist_items;
+      CREATE TABLE playlist_items (
+        id TEXT PRIMARY KEY,
+        playlist_id TEXT NOT NULL REFERENCES playlists(id),
+        track_id TEXT NOT NULL REFERENCES added_tracks(id),
+        added_at TEXT NOT NULL,
+        UNIQUE(playlist_id, track_id)
+      );
+      CREATE INDEX idx_playlist_items_playlist ON playlist_items(playlist_id, added_at);
+    `);
+    db.exec("PRAGMA foreign_keys = ON");
+    const before = db.prepare("PRAGMA foreign_key_list(playlist_items)").all() as { table: string }[];
+    expect(before.some((fk) => fk.table === "added_tracks")).toBe(true);
+    migrate(db);
+    migrate(db);
+    const after = db.prepare("PRAGMA foreign_key_list(playlist_items)").all() as { table: string }[];
+    expect(after.some((fk) => fk.table === "added_tracks")).toBe(false);
+    expect(after.some((fk) => fk.table === "playlists")).toBe(true);
+    const member = createMember(db, { navidromeUserId: "nd", username: "m1" });
+    db.prepare("INSERT INTO playlists (id, member_id, name, created_at, updated_at) VALUES ('p1', ?, 'P', '2026-01-01', '2026-01-01')").run(member.id);
+    expect(() => db.prepare("INSERT INTO playlist_items (id, playlist_id, track_id, added_at) VALUES ('i1','p1','library-only-track','2026-01-01')").run()).not.toThrow();
   });
 });
