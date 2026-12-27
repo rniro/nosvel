@@ -171,6 +171,30 @@ async function run() {
     }
     const similar = await subsonic("getSimilarSongs", { id: songId, count: 5 });
     requireOk("getSimilarSongs", similar.data);
+
+    if (songId) {
+      const captions = await subsonic("getCaptions", { id: songId, format: "vtt" });
+      requireOk("getCaptions", captions.data);
+      assertArray("captions", captions.data, "captions.caption");
+
+      const decision = await subsonic("getTranscodeDecision", { mediaId: songId, mediaType: "song" });
+      requireOk("getTranscodeDecision", decision.data);
+      check("transcodeDecision canDirectPlay", decision.data?.transcodeDecision?.canDirectPlay === true, decision.data?.transcodeDecision);
+
+      const direct = await subsonic("getTranscodeStream", { mediaId: songId, mediaType: "song", offset: 0, transcodeParams: "" }, true);
+      check("getTranscodeStream binary", direct.res.ok && /^(audio|application\/octet-stream)/.test(direct.res.headers.get("content-type") ?? ""), direct.res.status);
+
+      const sonic = await subsonic("getSonicSimilarTracks", { songId, count: 3 });
+      requireOk("getSonicSimilarTracks", sonic.data);
+      const matches = assertArray("sonicMatch", sonic.data, "sonicMatch");
+      if (matches.length) check("sonicMatch entry mediaType", matches.every((m) => m.entry?.mediaType === "song"), matches[0]);
+
+      const secondSongId = songs[1]?.id ?? songId;
+      const path = await subsonic("findSonicPath", { startSongId: songId, stopSongId: secondSongId, count: 5 });
+      requireOk("findSonicPath", path.data);
+      const pathMatches = assertArray("findSonicPath sonicMatch", path.data, "sonicMatch");
+      check("findSonicPath endpoints", pathMatches[0]?.entry?.id === songId && pathMatches.at(-1)?.entry?.id === secondSongId, pathMatches.map((m) => m.entry?.id));
+    }
   }
 
   const search = await subsonic("search3", { query: "", artistCount: 1, albumCount: 1, songCount: 1 });

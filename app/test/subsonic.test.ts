@@ -370,7 +370,7 @@ describe("Navidrome Subsonic auth verifier", () => {
 
 describe("Navic additional contract", () => {
   it("serves OpenSubsonic extensions, discovery, metadata, playlist details, now playing and expanded shares", async () => {
-    const { app, getJson, t1 } = setup();
+    const { app, getJson, t1, t2 } = setup();
     const base = [["u", "alice"], ["t", "tok"], ["s", "salt"], ["v", "1.16.1"], ["c", "Navic"], ["f", "json"]];
     const req = async (endpoint: string, pairs: [string, string][] = []) =>
       (await (await app.request(`/music/rest/${endpoint}.view?${new URLSearchParams([...base, ...pairs]).toString()}`)).json()) as any;
@@ -408,6 +408,27 @@ describe("Navic additional contract", () => {
     await req("reportPlayback", [["mediaId", t1.id], ["mediaType", "song"], ["positionMs", "1000"], ["state", "playing"], ["playbackRate", "1"]]);
     const now = await req("nowPlaying");
     expect(now["subsonic-response"].nowPlaying.entry[0]).toMatchObject({ username: "alice", playerName: "Nosvel" });
+
+    const captions = await req("getCaptions", [["id", t1.id], ["format", "vtt"]]);
+    expect(captions["subsonic-response"].captions.caption).toEqual([]);
+
+    const decision = await req("getTranscodeDecision", [["mediaId", t1.id], ["mediaType", "song"]]);
+    expect(decision["subsonic-response"].transcodeDecision).toMatchObject({
+      canDirectPlay: true, canTranscode: false, transcodeParams: null, transcodeStream: null,
+    });
+    expect(decision["subsonic-response"].transcodeDecision.sourceStream).toMatchObject({ codec: "aac", container: "m4a", protocol: "http" });
+    const transcodeStream = await app.request(`/music/rest/getTranscodeStream.view?${new URLSearchParams([...base, ["mediaId", t1.id], ["mediaType", "song"], ["offset", "0"], ["transcodeParams", ""]]).toString()}`);
+    expect(transcodeStream.status).toBe(200);
+    expect(await transcodeStream.text()).toBe("audio");
+
+    const sonic = await req("getSonicSimilarTracks", [["songId", t1.id], ["count", "5"]]);
+    const sonicMatches = sonic["subsonic-response"].sonicMatch;
+    expect(Array.isArray(sonicMatches)).toBe(true);
+    expect(sonicMatches[0]).toMatchObject({ entry: { mediaType: "song" } });
+    expect(typeof sonicMatches[0].similarity).toBe("number");
+    const sonicPath = await req("findSonicPath", [["startSongId", t1.id], ["stopSongId", t2.id], ["count", "5"]]);
+    expect(sonicPath["subsonic-response"].sonicMatch[0].entry.id).toBe(t1.id);
+    expect(sonicPath["subsonic-response"].sonicMatch.at(-1).entry.id).toBe(t2.id);
 
     const albumShare = await req("createShare", [["id", albumId], ["description", "album"]]);
     expect(albumShare["subsonic-response"].shares.share[0].entry.map((s: any) => s.id).sort()).toEqual(["t1", "t2"]);

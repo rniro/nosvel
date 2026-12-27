@@ -565,6 +565,17 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       return res;
     }
 
+    if (endpoint === "getTranscodeStream") {
+      const mediaId = q.mediaId ?? q.id;
+      if (!mediaId) return subsonicError(10, "Required parameter is missing");
+      if (!deps.library) return subsonicError(70, "Requested data was not found");
+      const track = getLibraryTrack(deps.db, member.id, mediaId);
+      if (!track) return subsonicError(70, "Requested data was not found");
+      const res = await deps.library.stream(member.id, track.id, c.req.header("range"));
+      if (!res) return subsonicError(70, "Requested data was not found");
+      return res;
+    }
+
     if (endpoint === "getMusicFolders") {
       return subsonicOk({ musicFolders: { musicFolder: [{ id: 1, name: "Nosvel" }] } });
     }
@@ -1448,6 +1459,54 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       return subsonicOk({ lyrics: { artist: track.artist, title: track.title, value: track.lyrics } });
     }
 
+    if (endpoint === "getCaptions") {
+      const id = q.id ?? "";
+      if (!id) return subsonicError(10, "Required parameter is missing");
+      return subsonicOk({ captions: { caption: [] } });
+    }
+
+    if (endpoint === "getTranscodeDecision") {
+      const mediaId = q.mediaId ?? q.id ?? "";
+      if (!mediaId) return subsonicError(10, "Required parameter is missing");
+      if (q.mediaType && q.mediaType.toLowerCase() !== "song") return subsonicError(10, "Unsupported media type");
+      const track = getLibraryTrack(deps.db, member.id, mediaId);
+      if (!track) return subsonicError(70, "Requested data was not found");
+      return subsonicOk({
+        transcodeDecision: {
+          canDirectPlay: true,
+          canTranscode: false,
+          errorReason: null,
+          transcodeParams: null,
+          sourceStream: streamDetails(track),
+          transcodeStream: null,
+        },
+      });
+    }
+
+    if (endpoint === "getSonicSimilarTracks") {
+      const seed = getLibraryTrack(deps.db, member.id, q.songId ?? q.id ?? "");
+      if (!seed) return subsonicError(70, "Requested data was not found");
+      const limit = queryNumber(q.count, 10, 500);
+      const matches = scoreSimilarTracks(seed, tracks).slice(0, limit).map(({ track, score }) =>
+        sonicMatchJson(track, state, Math.min(1, Number((score / 7).toFixed(3)))));
+      return subsonicOk({ sonicMatch: matches });
+    }
+
+    if (endpoint === "findSonicPath") {
+      const startId = q.startSongId ?? q.startId ?? "";
+      const stopId = q.stopSongId ?? q.stopId ?? "";
+      if (!startId || !stopId) return subsonicError(10, "Required parameter is missing");
+      const start = getLibraryTrack(deps.db, member.id, startId);
+      const stop = getLibraryTrack(deps.db, member.id, stopId);
+      if (!start || !stop) return subsonicError(70, "Requested data was not found");
+      if (start.id === stop.id) return subsonicOk({ sonicMatch: [sonicMatchJson(start, state, 1)] });
+      const limit = queryNumber(q.count, 25, 500);
+      const middle = scoreSimilarTracks(start, tracks.filter((t) => t.id !== stop.id))
+        .slice(0, Math.max(0, limit - 2))
+        .map(({ track, score }) => sonicMatchJson(track, state, Math.min(1, Number((score / 7).toFixed(3)))));
+      return subsonicOk({ sonicMatch: [sonicMatchJson(start, state, 1), ...middle, sonicMatchJson(stop, state, 1)] });
+    }
+
     if (endpoint === "getRandomSongs") {
       const size = queryNumber(q.size, 10, 500);
       const genre = (q.genre ?? "").trim().toLowerCase();
@@ -1471,28 +1530,51 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       const seed = getLibraryTrack(deps.db, member.id, q.id ?? "");
       if (!seed) return subsonicError(70, "Requested data was not found");
       const limit = queryNumber(q.count, 50, 500);
-      const seedYear = yearOf(seed.date);
-      const seedGenre = (seed.genre ?? "").toLowerCase();
-      const scored = tracks
-        .filter((t) => t.id !== seed.id)
-        .map((t) => {
-          let score = 0;
-          if (t.artist === seed.artist || t.albumArtist === seed.albumArtist) score += 3;
-          if (seedGenre && (t.genre ?? "").toLowerCase() === seedGenre) score += 2;
-          if (albumId(t) === albumId(seed)) score += 1;
-          const y = yearOf(t.date);
-          if (seedYear !== undefined && y !== undefined && Math.abs(seedYear - y) <= 1) score += 1;
-          return { t, score };
-        })
-        .filter((entry) => entry.score > 0)
-        .sort((a, b) => b.score - a.score || a.t.title.localeCompare(b.t.title))
+      const scored = scoreSimilarTracks(seed, tracks)
         .slice(0, limit)
-        .map((entry) => songJson(entry.t, state));
+        .map((entry) => songJson(entry.track, state));
       return subsonicOk({ similarSongs: { song: scored } });
     }
 
     return subsonicError(70, "Requested data was not found");
   });
+}
+
+function scoreSimilarTracks(seed: LibraryTrack, tracks: LibraryTrack[]): { track: LibraryTrack; score: number }[] {
+  const seedYear = yearOf(seed.date);
+  const seedGenre = (seed.genre ?? "").toLowerCase();
+  return tracks
+    .filter((t) => t.id !== seed.id)
+    .map((t) => {
+      let score = 0;
+      if (t.artist === seed.artist || t.albumArtist === seed.albumArtist) score += 3;
+      if (seedGenre && (t.genre ?? "").toLowerCase() === seedGenre) score += 2;
+      if (albumId(t) === albumId(seed)) score += 1;
+      const y = yearOf(t.date);
+      if (seedYear !== undefined && y !== undefined && Math.abs(seedYear - y) <= 1) score += 1;
+      return { track: t, score };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score || a.track.title.localeCompare(b.track.title));
+}
+
+function sonicMatchJson(track: LibraryTrack, state: UserState, similarity: number): Record<string, unknown> {
+  return { entry: songJson(track, state), similarity };
+}
+
+function streamDetails(track: LibraryTrack): Record<string, unknown> {
+  const ext = track.ext.startsWith(".") ? track.ext.slice(1).toLowerCase() : track.ext.toLowerCase();
+  const codec = ext === "m4a" || ext === "aac" ? "aac" : ext === "opus" ? "opus" : ext;
+  return {
+    audioBitdepth: null,
+    audioBitrate: track.bitRate,
+    audioChannels: track.channels,
+    audioProfile: "",
+    audioSamplerate: track.sampleRate,
+    codec,
+    container: ext,
+    protocol: "http",
+  };
 }
 
 function playlistLibTracks(db: DatabaseSync, memberId: string, playlistId: string): { itemId: string; track: LibraryTrack }[] {
