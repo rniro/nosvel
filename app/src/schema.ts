@@ -275,6 +275,8 @@ export function migrate(db: DatabaseSync): void {
       id TEXT PRIMARY KEY,
       member_id TEXT NOT NULL REFERENCES members(id),
       name TEXT NOT NULL,
+      comment TEXT NOT NULL DEFAULT '',
+      public INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       deleted_at TEXT
@@ -423,6 +425,8 @@ export function migrate(db: DatabaseSync): void {
   ensureColumn(db, "library_tracks", "sample_rate", "INTEGER");
   ensureColumn(db, "library_tracks", "channels", "INTEGER");
   ensureColumn(db, "library_tracks", "disc_no", "INTEGER");
+  ensureColumn(db, "playlists", "comment", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "playlists", "public", "INTEGER NOT NULL DEFAULT 1");
   migratePlaylistItems(db);
 }
 

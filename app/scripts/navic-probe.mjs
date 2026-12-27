@@ -95,7 +95,12 @@ async function run() {
   const ping = await subsonic("ping");
   requireOk("ping", ping.data);
   check("ping type navidrome", String(ping.data.type ?? "").toLowerCase() === "navidrome", ping.data.type ?? "missing");
-  check("ping openSubsonic flag", typeof ping.data.openSubsonic === "boolean", ping.data.openSubsonic);
+  check("ping openSubsonic flag", ping.data.openSubsonic === true, ping.data.openSubsonic);
+  if (ping.data.openSubsonic) {
+    const ext = await subsonic("getOpenSubsonicExtensions");
+    const exts = ext.data.openSubsonicExtensions ?? [];
+    check("OpenSubsonic playbackReport extension", Array.isArray(exts) && exts.some((e) => e.name === "playbackReport" && Array.isArray(e.versions) && e.versions.includes(1)), exts);
+  }
 
   const lic = await subsonic("getLicense");
   requireOk("getLicense", lic.data);

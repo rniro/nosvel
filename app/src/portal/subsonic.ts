@@ -17,7 +17,7 @@ import {
   listPlaylistItems,
   listPlaylists,
   playlistHasCover,
-  renamePlaylist,
+  updatePlaylistDetails,
 } from "../playlists.js";
 import type { CoverArtProvider } from "../coverArt.js";
 
@@ -244,6 +244,44 @@ export function groupAlbums(tracks: LibraryTrack[]): { id: string; tracks: Libra
   }));
 }
 
+export function expandLibraryResourceIds(db: DatabaseSync, memberId: string, ids: string[]): string[] {
+  const tracks = listLibraryTracks(db, memberId);
+  const groups = groupAlbums(tracks);
+  const artistNames = new Set<string>();
+  for (const track of tracks) {
+    artistNames.add(track.artist);
+    artistNames.add(track.albumArtist || track.artist);
+  }
+  const out = new Set<string>();
+  for (const raw of ids) {
+    const id = (raw ?? "").trim();
+    if (!id) continue;
+    if (getLibraryTrack(db, memberId, id)) {
+      out.add(id);
+      continue;
+    }
+    const group = groups.find((g) => g.id === id);
+    if (group) {
+      for (const track of group.tracks) out.add(track.id);
+      continue;
+    }
+    const playlist = getPlaylist(db, id);
+    if (playlist && playlist.memberId === memberId) {
+      for (const item of listPlaylistItems(db, id)) {
+        if (getLibraryTrack(db, memberId, item.trackId)) out.add(item.trackId);
+      }
+      continue;
+    }
+    const artistName = [...artistNames].find((name) => artistId(name) === id);
+    if (artistName) {
+      for (const track of tracks) {
+        if (track.artist === artistName || track.albumArtist === artistName) out.add(track.id);
+      }
+    }
+  }
+  return [...out];
+}
+
 function artistJson(name: string, tracks: LibraryTrack[], state: UserState = emptyState()): Record<string, unknown> {
   const albums = new Set<string>();
   let cover: string | undefined;
@@ -267,7 +305,7 @@ function subsonicOk(data?: Record<string, unknown>): Response {
     version: API_VERSION,
     type: SERVER_TYPE,
     serverVersion: SERVER_VERSION,
-    openSubsonic: false,
+    openSubsonic: true,
   };
   if (data) Object.assign(body, data);
   return new Response(JSON.stringify({ "subsonic-response": body }), {
@@ -284,7 +322,7 @@ function subsonicError(code: number, message: string): Response {
         version: API_VERSION,
         type: SERVER_TYPE,
         serverVersion: SERVER_VERSION,
-        openSubsonic: false,
+        openSubsonic: true,
         error: { code, message },
       },
     }),
@@ -485,7 +523,7 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     if (!member || member.status !== "active") return subsonicError(40, "Wrong username or password");
 
     if (endpoint === "ping") return subsonicOk();
-    if (endpoint === "getOpenSubsonicExtensions") return subsonicOk({ openSubsonicExtensions: [] });
+    if (endpoint === "getOpenSubsonicExtensions") return subsonicOk({ openSubsonicExtensions: [{ name: "playbackReport", versions: [1] }] });
     if (endpoint === "getLicense") return subsonicOk({ license: { valid: true, email: null, licenseExpires: null, trialExpires: null } });
 
     if (endpoint === "stream" || endpoint === "download") {
@@ -802,7 +840,7 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     if (endpoint === "createShare") {
       const ids = raw.getAll("id");
       if (!ids.length) return subsonicError(10, "Required parameter is missing");
-      const validIds = ids.filter((id) => getLibraryTrack(deps.db, member.id, id));
+      const validIds = expandLibraryResourceIds(deps.db, member.id, ids);
       if (!validIds.length) return subsonicError(70, "Requested data was not found");
       const expiresRaw = raw.get("expires");
       let expiresAt: string | null = null;
@@ -846,7 +884,25 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     }
 
     if (endpoint === "tokenInfo") return subsonicOk({ tokenInfo: { username: member.username } });
-    if (endpoint === "nowPlaying") return subsonicOk({ nowPlaying: { entry: [] } });
+    if (endpoint === "nowPlaying") {
+      const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+      const rows = deps.db.prepare(
+        `SELECT m.username, p.updated_at, p.state
+           FROM subsonic_playback_positions p JOIN members m ON m.id = p.member_id
+          WHERE p.state IN ('playing', 'starting') AND p.updated_at >= ?
+          ORDER BY p.updated_at DESC LIMIT 20`,
+      ).all(cutoff) as { username: string; updated_at: string; state: string }[];
+      return subsonicOk({
+        nowPlaying: {
+          entry: rows.map((row, index) => ({
+            username: row.username,
+            minutesAgo: Math.max(0, Math.floor((Date.now() - Date.parse(row.updated_at)) / 60000)),
+            playerId: index,
+            playerName: "Nosvel",
+          })),
+        },
+      });
+    }
     if (endpoint === "getMusicDirectory") {
       const id = q.id ?? "1";
       return subsonicOk({
@@ -1115,8 +1171,13 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       const id = q.playlistId ?? q.id ?? "";
       const pl = id ? getPlaylist(deps.db, id) : null;
       if (!pl || pl.memberId !== member.id) return subsonicError(70, "Requested data was not found");
-      if (q.name !== undefined && q.name !== "" && !renamePlaylist(deps.db, member.id, id, q.name)) {
-        return subsonicError(0, "Invalid playlist name");
+      const patch: { name?: string; comment?: string; public?: boolean } = {};
+      if (q.name !== undefined) patch.name = q.name;
+      if (q.comment !== undefined) patch.comment = q.comment;
+      if (q.public !== undefined) patch.public = q.public === "true" || q.public === "1";
+      if (Object.keys(patch).length) {
+        const updated = updatePlaylistDetails(deps.db, member.id, id, patch);
+        if (!updated.ok) return subsonicError(0, updated.reason);
       }
       for (const songId of raw.getAll("songIdToAdd")) {
         const track = getLibraryTrack(deps.db, member.id, songId);
@@ -1288,12 +1349,51 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     }
 
     if (endpoint === "getArtistInfo" || endpoint === "getArtistInfo2") {
+      const id = q.id ?? "";
+      const names = new Set<string>();
+      for (const track of tracks) {
+        names.add(track.artist);
+        names.add(track.albumArtist || track.artist);
+      }
+      const name = [...names].find((candidate) => artistId(candidate) === id);
+      if (!name) return subsonicError(70, "Requested data was not found");
+      const own = tracks.filter((t) => t.artist === name || t.albumArtist === name);
+      const genres = new Set(own.map((t) => t.genre).filter(Boolean));
+      const albumCount = new Set(own.map(albumId)).size;
+      const score = new Map<string, number>();
+      for (const other of names) {
+        if (other === name) continue;
+        const otherTracks = tracks.filter((t) => t.artist === other || t.albumArtist === other);
+        let overlap = 0;
+        for (const track of otherTracks) if (track.genre && genres.has(track.genre)) overlap++;
+        if (overlap > 0) score.set(other, overlap);
+      }
+      const limit = queryNumber(q.count, 20, 50);
+      const similarArtist = [...score.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, limit)
+        .map(([other]) => artistJson(other, tracks, state));
+      const genreText = genres.size ? ` / ジャンル: ${[...genres].join(", ")}` : "";
+      const biography = `${name} — ${own.length}曲 / ${albumCount}アルバム${genreText}`;
       return subsonicOk({
-        artistInfo: { biography: "", smallImageUrl: "", mediumImageUrl: "", largeImageUrl: "", similarArtist: [] },
+        artistInfo: {
+          biography,
+          smallImageUrl: "",
+          mediumImageUrl: "",
+          largeImageUrl: "",
+          similarArtist,
+        },
       });
     }
     if (endpoint === "getAlbumInfo" || endpoint === "getAlbumInfo2") {
-      return subsonicOk({ albumInfo: {} });
+      const id = q.id ?? "";
+      const group = groupAlbums(tracks).find((g) => g.id === id);
+      if (!group) return subsonicError(70, "Requested data was not found");
+      const first = group.tracks[0];
+      const year = group.tracks.map((t) => yearOf(t.date)).find((y) => y !== undefined);
+      const genres = [...new Set(group.tracks.map((t) => t.genre).filter(Boolean))];
+      const notes = `${first.album} — ${first.albumArtist || first.artist}${year ? ` (${year})` : ""} / ${group.tracks.length}曲${genres.length ? ` / ${genres.join(", ")}` : ""}`;
+      return subsonicOk({ albumInfo: { notes } });
     }
 
     if (endpoint === "search2" || endpoint === "search3") {
@@ -1350,11 +1450,45 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
 
     if (endpoint === "getRandomSongs") {
       const size = queryNumber(q.size, 10, 500);
-      return subsonicOk({ randomSongs: { song: tracks.slice(0, size).map((t) => songJson(t, state)) } });
+      const genre = (q.genre ?? "").trim().toLowerCase();
+      const fromYear = q.fromYear !== undefined ? Number(q.fromYear) : undefined;
+      const toYear = q.toYear !== undefined ? Number(q.toYear) : undefined;
+      const pool = tracks.filter((t) => {
+        if (genre && (t.genre ?? "").toLowerCase() !== genre) return false;
+        const year = yearOf(t.date);
+        if (fromYear !== undefined && Number.isFinite(fromYear) && (year === undefined || year < fromYear)) return false;
+        if (toYear !== undefined && Number.isFinite(toYear) && (year === undefined || year > toYear)) return false;
+        return true;
+      });
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      return subsonicOk({ randomSongs: { song: pool.slice(0, size).map((t) => songJson(t, state)) } });
     }
 
     if (endpoint === "getSimilarSongs" || endpoint === "getSimilarSongs2") {
-      return subsonicOk({ similarSongs: { song: [] } });
+      const seed = getLibraryTrack(deps.db, member.id, q.id ?? "");
+      if (!seed) return subsonicError(70, "Requested data was not found");
+      const limit = queryNumber(q.count, 50, 500);
+      const seedYear = yearOf(seed.date);
+      const seedGenre = (seed.genre ?? "").toLowerCase();
+      const scored = tracks
+        .filter((t) => t.id !== seed.id)
+        .map((t) => {
+          let score = 0;
+          if (t.artist === seed.artist || t.albumArtist === seed.albumArtist) score += 3;
+          if (seedGenre && (t.genre ?? "").toLowerCase() === seedGenre) score += 2;
+          if (albumId(t) === albumId(seed)) score += 1;
+          const y = yearOf(t.date);
+          if (seedYear !== undefined && y !== undefined && Math.abs(seedYear - y) <= 1) score += 1;
+          return { t, score };
+        })
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score || a.t.title.localeCompare(b.t.title))
+        .slice(0, limit)
+        .map((entry) => songJson(entry.t, state));
+      return subsonicOk({ similarSongs: { song: scored } });
     }
 
     return subsonicError(70, "Requested data was not found");
@@ -1372,7 +1506,7 @@ function playlistLibTracks(db: DatabaseSync, memberId: string, playlistId: strin
 
 function playlistJson(
   db: DatabaseSync,
-  pl: { id: string; memberId: string; name: string; createdAt: string; updatedAt: string },
+  pl: { id: string; memberId: string; name: string; comment?: string; public?: boolean; createdAt: string; updatedAt: string },
   includeSongs: boolean,
   state: UserState,
   owner: string,
@@ -1384,8 +1518,8 @@ function playlistJson(
     id: pl.id,
     name: pl.name,
     owner,
-    comment: "",
-    public: true,
+    comment: pl.comment ?? "",
+    public: pl.public !== false,
     readonly: false,
     duration,
     songCount: items.length,

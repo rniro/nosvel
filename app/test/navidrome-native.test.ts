@@ -149,3 +149,24 @@ describe("Navidrome native Navic extensions", () => {
     expect(JSON.parse(row.item_ids)).toEqual([t1.id]);
   });
 });
+
+
+describe("Navidrome native share expansion", () => {
+  it("native shares expand playlists and albums into tracks", async () => {
+    const { app, get, db, alice, t1, t2 } = setup();
+    const created = createPlaylist(db, alice.id, "Share Mix");
+    if (!created.ok) throw new Error(created.reason);
+    for (const id of [t1.id, t2.id]) expect(addPlaylistItem(db, alice.id, created.id, id)).toBe(true);
+    const res = await app.request("/music/api/share", {
+      method: "POST",
+      headers: { "x-nd-authorization": "Bearer tok-a", "content-type": "application/json" },
+      body: JSON.stringify({ resourceIds: created.id, description: "playlist share" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { id: string };
+    const row = db.prepare("SELECT item_ids FROM subsonic_shares WHERE id = ?").get(body.id) as { item_ids: string };
+    expect(JSON.parse(row.item_ids).sort()).toEqual([t1.id, t2.id]);
+    const list = (await (await get("/music/api/playlist")).json()) as any[];
+    expect(list.find((p) => p.id === created.id)).toBeTruthy();
+  });
+});

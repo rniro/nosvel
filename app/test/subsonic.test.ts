@@ -367,3 +367,53 @@ describe("Navidrome Subsonic auth verifier", () => {
     expect(await verify({ username: "alice", apiKey: "key" })).toBe(false);
   });
 });
+
+describe("Navic additional contract", () => {
+  it("serves OpenSubsonic extensions, discovery, metadata, playlist details, now playing and expanded shares", async () => {
+    const { app, getJson, t1 } = setup();
+    const base = [["u", "alice"], ["t", "tok"], ["s", "salt"], ["v", "1.16.1"], ["c", "Navic"], ["f", "json"]];
+    const req = async (endpoint: string, pairs: [string, string][] = []) =>
+      (await (await app.request(`/music/rest/${endpoint}.view?${new URLSearchParams([...base, ...pairs]).toString()}`)).json()) as any;
+
+    const ping = await getJson("ping");
+    expect(ping["subsonic-response"].openSubsonic).toBe(true);
+    const extensions = await req("getOpenSubsonicExtensions");
+    expect(extensions["subsonic-response"].openSubsonicExtensions).toEqual([{ name: "playbackReport", versions: [1] }]);
+
+    const random = await req("getRandomSongs", [["genre", "Pop"], ["fromYear", "2020"], ["toYear", "2020"], ["size", "10"]]);
+    expect(random["subsonic-response"].randomSongs.song.map((s: any) => s.id).sort()).toEqual(["t1", "t2"]);
+    const randomEmpty = await req("getRandomSongs", [["fromYear", "2021"]]);
+    expect(randomEmpty["subsonic-response"].randomSongs.song).toEqual([]);
+
+    const similar = await req("getSimilarSongs", [["id", "t1"], ["count", "5"]]);
+    expect(similar["subsonic-response"].similarSongs.song.map((s: any) => s.id)).toContain("t2");
+
+    const artists = await req("getArtists");
+    const artistId = artists["subsonic-response"].artists.index[0].artist[0].id;
+    const artistInfo = await req("getArtistInfo", [["id", artistId]]);
+    expect(artistInfo["subsonic-response"].artistInfo.biography).toContain("Artist");
+    expect(Array.isArray(artistInfo["subsonic-response"].artistInfo.similarArtist)).toBe(true);
+
+    const albumList = await req("getAlbumList2", [["type", "alphabeticalByName"]]);
+    const albumId = albumList["subsonic-response"].albumList2.album[0].id;
+    const albumInfo = await req("getAlbumInfo", [["id", albumId]]);
+    expect(albumInfo["subsonic-response"].albumInfo.notes).toContain("Album");
+
+    const created = await req("createPlaylist", [["name", "Before"], ["songId", t1.id]]);
+    const playlistId = created["subsonic-response"].playlist.id;
+    await req("updatePlaylist", [["playlistId", playlistId], ["comment", "memo"], ["public", "false"]]);
+    const detail = await getJson("getPlaylist", "alice", { id: playlistId });
+    expect(detail["subsonic-response"].playlist).toMatchObject({ comment: "memo", public: false });
+
+    await req("reportPlayback", [["mediaId", t1.id], ["mediaType", "song"], ["positionMs", "1000"], ["state", "playing"], ["playbackRate", "1"]]);
+    const now = await req("nowPlaying");
+    expect(now["subsonic-response"].nowPlaying.entry[0]).toMatchObject({ username: "alice", playerName: "Nosvel" });
+
+    const albumShare = await req("createShare", [["id", albumId], ["description", "album"]]);
+    expect(albumShare["subsonic-response"].shares.share[0].entry.map((s: any) => s.id).sort()).toEqual(["t1", "t2"]);
+    const playlistShare = await req("createShare", [["id", playlistId], ["description", "playlist"]]);
+    expect(playlistShare["subsonic-response"].shares.share[0].entry.map((s: any) => s.id)).toEqual(["t1"]);
+    const artistShare = await req("createShare", [["id", artistId], ["description", "artist"]]);
+    expect(artistShare["subsonic-response"].shares.share[0].entry.map((s: any) => s.id).sort()).toEqual(["t1", "t2"]);
+  });
+});

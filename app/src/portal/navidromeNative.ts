@@ -11,7 +11,7 @@ import {
   playlistHasCover,
   setPlaylistCover,
 } from "../playlists.js";
-import { albumId, artistId, groupAlbums, loadState, type UserState } from "./subsonic.js";
+import { albumId, artistId, expandLibraryResourceIds, groupAlbums, loadState, type UserState } from "./subsonic.js";
 
 export type NavidromeNativeAuth = (token: string) => Promise<string | null>;
 
@@ -347,18 +347,7 @@ export function registerNavidromeNative(app: Hono, deps: NavidromeNativeDeps): v
       : String(body.resourceIds ?? "");
     const resourceIds = [...new Set(rawIds.split(",").map((v) => v.trim()).filter(Boolean))];
     if (!resourceIds.length) return c.json({ error: "resourceIds is required" }, 400);
-    const tracks = listLibraryTracks(deps.db, member.id);
-    const albumGroups = groupAlbums(tracks);
-    const validIds: string[] = [];
-    for (const id of resourceIds) {
-      if (getLibraryTrack(deps.db, member.id, id)) {
-        validIds.push(id);
-        continue;
-      }
-      const group = albumGroups.find((g) => g.id === id);
-      if (group) validIds.push(...group.tracks.map((t) => t.id));
-    }
-    const uniqueIds = [...new Set(validIds)];
+    const uniqueIds = expandLibraryResourceIds(deps.db, member.id, resourceIds);
     if (!uniqueIds.length) return c.json({ error: "Requested data was not found" }, 404);
     let expiresAt: string | null = null;
     if (body.expiresAt !== undefined && body.expiresAt !== null && body.expiresAt !== "") {
@@ -377,7 +366,7 @@ export function registerNavidromeNative(app: Hono, deps: NavidromeNativeDeps): v
 
 function nativePlaylistJson(
   db: DatabaseSync,
-  pl: { id: string; name: string; createdAt: string; updatedAt: string },
+  pl: { id: string; name: string; comment?: string; public?: boolean; createdAt: string; updatedAt: string },
   member: { id: string; username: string },
 ): Record<string, unknown> {
   const tracks = listPlaylistItems(db, pl.id)
@@ -387,13 +376,13 @@ function nativePlaylistJson(
   return {
     id: pl.id,
     name: pl.name,
-    comment: "",
+    comment: pl.comment ?? "",
     duration: Math.round(tracks.reduce((sum, t) => sum + (t.durationSec ?? 0), 0)),
     size: tracks.reduce((sum, t) => sum + t.sizeBytes, 0),
     songCount: tracks.length,
     ownerName: member.username,
     ownerId: member.id,
-    public: true,
+    public: pl.public !== false,
     path: "",
     sync: false,
     uploadedImage: hasCover ? "uploaded" : "",

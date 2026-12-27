@@ -2,31 +2,37 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { areFriends } from "./friends.js";
 
-export type Playlist = { id: string; memberId: string; name: string; itemCount: number; createdAt: string; updatedAt: string };
+export type Playlist = { id: string; memberId: string; name: string; comment: string; public: boolean; itemCount: number; createdAt: string; updatedAt: string };
 export type PlaylistItem = { id: string; trackId: string; title: string; artist: string; album: string; addedAt: string };
 
-type Row = { id: string; member_id: string; name: string; created_at: string; updated_at: string };
+type Row = { id: string; member_id: string; name: string; comment: string; public: number; created_at: string; updated_at: string };
 
 export function listPlaylists(db: DatabaseSync, memberId: string): Playlist[] {
   const rows = db
     .prepare(
-      `SELECT p.id, p.member_id, p.name, p.created_at, p.updated_at,
+      `SELECT p.id, p.member_id, p.name, p.comment, p.public, p.created_at, p.updated_at,
        (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id) AS item_count
        FROM playlists p WHERE p.member_id = ? AND p.deleted_at IS NULL ORDER BY p.created_at DESC, p.rowid DESC`,
     )
     .all(memberId) as (Row & { item_count: number })[];
-  return rows.map((r) => ({ id: r.id, memberId: r.member_id, name: r.name, itemCount: Number(r.item_count), createdAt: r.created_at, updatedAt: r.updated_at }));
+  return rows.map((r) => ({
+    id: r.id, memberId: r.member_id, name: r.name, comment: r.comment ?? "",
+    public: Number(r.public) !== 0, itemCount: Number(r.item_count), createdAt: r.created_at, updatedAt: r.updated_at,
+  }));
 }
 
 export function getPlaylist(db: DatabaseSync, playlistId: string): Playlist | null {
   const r = db
     .prepare(
-      `SELECT p.id, p.member_id, p.name, p.created_at, p.updated_at,
+      `SELECT p.id, p.member_id, p.name, p.comment, p.public, p.created_at, p.updated_at,
        (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id) AS item_count
        FROM playlists p WHERE p.id = ? AND p.deleted_at IS NULL`,
     )
     .get(playlistId) as (Row & { item_count: number }) | undefined;
-  return r ? { id: r.id, memberId: r.member_id, name: r.name, itemCount: Number(r.item_count), createdAt: r.created_at, updatedAt: r.updated_at } : null;
+  return r ? {
+    id: r.id, memberId: r.member_id, name: r.name, comment: r.comment ?? "",
+    public: Number(r.public) !== 0, itemCount: Number(r.item_count), createdAt: r.created_at, updatedAt: r.updated_at,
+  } : null;
 }
 
 export function canViewPlaylist(db: DatabaseSync, viewerId: string, playlist: Playlist): boolean {
@@ -49,6 +55,32 @@ export function renamePlaylist(db: DatabaseSync, memberId: string, playlistId: s
   if (name.length < 1 || name.length > 60) return false;
   const res = db.prepare("UPDATE playlists SET name = ?, updated_at = ? WHERE id = ? AND member_id = ? AND deleted_at IS NULL").run(name, new Date().toISOString(), playlistId, memberId);
   return Number(res.changes) === 1;
+}
+
+export function updatePlaylistDetails(
+  db: DatabaseSync,
+  memberId: string,
+  playlistId: string,
+  patch: { name?: string; comment?: string; public?: boolean },
+): { ok: true } | { ok: false; reason: string } {
+  const current = db.prepare(
+    "SELECT name, comment, public FROM playlists WHERE id = ? AND member_id = ? AND deleted_at IS NULL",
+  ).get(playlistId, memberId) as { name: string; comment: string; public: number } | undefined;
+  if (!current) return { ok: false, reason: "プレイリストが見つかりません" };
+  let name = current.name;
+  if (patch.name !== undefined) {
+    name = patch.name.trim();
+    if (name.length < 1 || name.length > 60) return { ok: false, reason: "プレイリスト名は1〜60文字にしてください" };
+  }
+  let comment = current.comment ?? "";
+  if (patch.comment !== undefined) {
+    comment = patch.comment.trim();
+    if (comment.length > 500) return { ok: false, reason: "コメントは500文字以内にしてください" };
+  }
+  const isPublic = patch.public === undefined ? Number(current.public) !== 0 : patch.public;
+  db.prepare("UPDATE playlists SET name = ?, comment = ?, public = ?, updated_at = ? WHERE id = ? AND member_id = ? AND deleted_at IS NULL")
+    .run(name, comment, isPublic ? 1 : 0, new Date().toISOString(), playlistId, memberId);
+  return { ok: true };
 }
 
 export function deletePlaylist(db: DatabaseSync, memberId: string, playlistId: string): boolean {
