@@ -5,6 +5,11 @@ import type { PortalContext } from "./context.js";
 
 export function registerShares(app: Hono, ctx: PortalContext): void {
   const { deps } = ctx;
+  app.get("/music/share/:id", (c) => {
+    const id = (c.req.param("id") ?? "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id)) return c.text("Not found", 404);
+    return c.redirect(`/share/s/${encodeURIComponent(id)}`, 302);
+  });
   app.get("/share/s/:id", (c) => {
     const id = c.req.param("id") ?? "";
     const row = deps.db.prepare(

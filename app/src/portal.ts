@@ -116,6 +116,7 @@ export function createPortalApp(deps: PortalDeps): Hono {
     publicUrl: deps.publicUrl,
     ...(deps.library?.stream ? { library: { stream: deps.library.stream } } : {}),
     ...(deps.coverArt ? { coverArt: deps.coverArt } : {}),
+    ...(deps.avatar ? { avatar: deps.avatar } : {}),
     isAdminMember: deps.isAdminMember,
     adminCreateUser: deps.adminCreateUser,
     adminUpdateUser: deps.adminUpdateUser,

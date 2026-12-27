@@ -1,9 +1,16 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { DatabaseSync } from "node:sqlite";
 import { getLibraryTrack, listLibraryTracks, type LibraryTrack } from "../libraryCatalog.js";
 import { findByUsername } from "../members.js";
-import { getPlaylist, listPlaylistItems, listPlaylists } from "../playlists.js";
+import {
+  deletePlaylistCover,
+  getPlaylist,
+  listPlaylistItems,
+  listPlaylists,
+  playlistHasCover,
+  setPlaylistCover,
+} from "../playlists.js";
 import { albumId, artistId, groupAlbums, loadState, type UserState } from "./subsonic.js";
 
 export type NavidromeNativeAuth = (token: string) => Promise<string | null>;
@@ -113,6 +120,8 @@ function nativeSongJson(track: LibraryTrack, state: UserState): Record<string, u
     artistId: artistId(track.artist),
     artist: track.artist,
     path: track.objectKey,
+    libraryPath: "/music",
+    mediaType: "song",
     hasCoverArt: false,
     trackNumber: track.trackNo ?? undefined,
     discNumber: track.discNo ?? 1,
@@ -197,8 +206,20 @@ export function registerNavidromeNative(app: Hono, deps: NavidromeNativeDeps): v
     if (!member) return c.json({ error: "Unauthorized" }, 401);
     const tracks = listLibraryTracks(deps.db, member.id);
     const state = loadState(deps.db, member.id);
-    const albumFilter = c.req.query("album_id");
-    const artistFilter = c.req.query("artist_id");
+    let filters: Record<string, unknown> = {};
+    const rawFilters = c.req.query("_filters");
+    if (rawFilters) {
+      try {
+        const parsed = JSON.parse(rawFilters);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) filters = parsed as Record<string, unknown>;
+      } catch {}
+    }
+    const filterValue = (key: string) => {
+      const value = filters[key];
+      return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
+    };
+    const albumFilter = c.req.query("album_id") ?? filterValue("album_id");
+    const artistFilter = c.req.query("artist_id") ?? filterValue("artist_id");
     let songs = tracks.map((t) => nativeSongJson(t, state));
     if (albumFilter) songs = songs.filter((s) => s.albumId === albumFilter);
     if (artistFilter) songs = songs.filter((s) => s.artistId === artistFilter || s.albumArtistId === artistFilter);
@@ -272,12 +293,85 @@ export function registerNavidromeNative(app: Hono, deps: NavidromeNativeDeps): v
     return c.json(tracks);
   });
 
+  app.post("/music/api/playlist/:id/image", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    const pl = getPlaylist(deps.db, c.req.param("id") ?? "");
+    if (!pl || pl.memberId !== member.id) return c.json({ error: "Not found" }, 404);
+    let file: unknown;
+    try {
+      const form = await c.req.parseBody();
+      file = form.image;
+    } catch {
+      return c.json({ error: "Invalid multipart upload" }, 400);
+    }
+    if (!(file instanceof File) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
+      return c.json({ error: "Image must be 1B to 5MB" }, 400);
+    }
+    const data = new Uint8Array(await file.arrayBuffer());
+    const isPng = data.length > 8 && data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47;
+    const isJpg = data.length > 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+    const isWebp = data.length > 12
+      && String.fromCharCode(...data.slice(0, 4)) === "RIFF"
+      && String.fromCharCode(...data.slice(8, 12)) === "WEBP";
+    const mime = isPng ? "image/png" : isJpg ? "image/jpeg" : isWebp ? "image/webp" : "";
+    if (!mime) return c.json({ error: "PNG/JPEG/WebP image required" }, 400);
+    if (!setPlaylistCover(deps.db, member.id, pl.id, mime, data)) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    return c.body(null, 204);
+  });
+
   app.delete("/music/api/playlist/:id/image", async (c) => {
     const member = await authenticate(c);
     if (!member) return c.json({ error: "Unauthorized" }, 401);
     const pl = getPlaylist(deps.db, c.req.param("id") ?? "");
     if (!pl || pl.memberId !== member.id) return c.json({ error: "Not found" }, 404);
+    deletePlaylistCover(deps.db, member.id, pl.id);
     return c.body(null, 204);
+  });
+
+  app.post("/music/api/share", async (c) => {
+    const member = await authenticate(c);
+    if (!member) return c.json({ error: "Unauthorized" }, 401);
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await c.req.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return c.json({ error: "Invalid JSON" }, 400);
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return c.json({ error: "Invalid JSON" }, 400);
+    }
+    const rawIds = Array.isArray(body.resourceIds)
+      ? body.resourceIds.map(String).join(",")
+      : String(body.resourceIds ?? "");
+    const resourceIds = [...new Set(rawIds.split(",").map((v) => v.trim()).filter(Boolean))];
+    if (!resourceIds.length) return c.json({ error: "resourceIds is required" }, 400);
+    const tracks = listLibraryTracks(deps.db, member.id);
+    const albumGroups = groupAlbums(tracks);
+    const validIds: string[] = [];
+    for (const id of resourceIds) {
+      if (getLibraryTrack(deps.db, member.id, id)) {
+        validIds.push(id);
+        continue;
+      }
+      const group = albumGroups.find((g) => g.id === id);
+      if (group) validIds.push(...group.tracks.map((t) => t.id));
+    }
+    const uniqueIds = [...new Set(validIds)];
+    if (!uniqueIds.length) return c.json({ error: "Requested data was not found" }, 404);
+    let expiresAt: string | null = null;
+    if (body.expiresAt !== undefined && body.expiresAt !== null && body.expiresAt !== "") {
+      const parsed = typeof body.expiresAt === "number" ? new Date(body.expiresAt) : new Date(String(body.expiresAt));
+      if (!Number.isNaN(parsed.getTime())) expiresAt = parsed.toISOString();
+    }
+    const description = typeof body.description === "string" ? body.description.trim().slice(0, 500) : "";
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    deps.db.prepare(
+      "INSERT INTO subsonic_shares (id, member_id, description, item_ids, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, member.id, description, JSON.stringify(uniqueIds), expiresAt, now, now);
+    return c.json({ id });
   });
 }
 
@@ -289,6 +383,7 @@ function nativePlaylistJson(
   const tracks = listPlaylistItems(db, pl.id)
     .map((item) => getLibraryTrack(db, member.id, item.trackId))
     .filter((t): t is LibraryTrack => Boolean(t));
+  const hasCover = playlistHasCover(db, pl.id);
   return {
     id: pl.id,
     name: pl.name,
@@ -299,8 +394,13 @@ function nativePlaylistJson(
     ownerName: member.username,
     ownerId: member.id,
     public: true,
+    path: "",
+    sync: false,
+    uploadedImage: hasCover ? "uploaded" : "",
     createdAt: pl.createdAt,
     updatedAt: pl.updatedAt,
-    imageAbsent: true,
+    imageAbsent: !hasCover,
+    rules: null,
+    evaluatedAt: null,
   };
 }

@@ -6,7 +6,10 @@ import { createMember } from "../src/members.js";
 import { createLibraryTrack, getLibraryTrack } from "../src/libraryCatalog.js";
 import { registerSubsonic, createNavidromeSubsonicAuth } from "../src/portal/subsonic.js";
 
-function setup(coverArt?: (memberId: string, trackId: string) => Promise<{ mime: string; data: Uint8Array } | null>) {
+function setup(
+  coverArt?: (memberId: string, trackId: string) => Promise<{ mime: string; data: Uint8Array } | null>,
+  avatar?: (memberId: string) => Promise<{ mime: string; data: Uint8Array } | null>,
+) {
   const db = openDb(":memory:");
   migrate(db);
   const alice = createMember(db, { navidromeUserId: "nd-a", username: "alice" });
@@ -46,7 +49,11 @@ function setup(coverArt?: (memberId: string, trackId: string) => Promise<{ mime:
   const app = new Hono();
   const verify = vi.fn(async (input: { username: string; token?: string; salt?: string; password?: string }) =>
     (input.username === "alice" || input.username === "bob") && (input.token === "tok" || input.password === "pw"));
-  registerSubsonic(app, { db, library, verifyCredentials: verify, setNavidromePassword: async () => {}, publicUrl: "https://example.test", ...(coverArt ? { coverArt } : {}) });
+  registerSubsonic(app, {
+    db, library, verifyCredentials: verify, setNavidromePassword: async () => {}, publicUrl: "https://example.test",
+    ...(coverArt ? { coverArt } : {}),
+    ...(avatar ? { avatar: { get: avatar } } : {}),
+  });
   const q = (user: string, extra: Record<string, string> = {}) =>
     new URLSearchParams({ u: user, t: "tok", s: "salt", v: "1.16.1", c: "test", f: "json", ...extra }).toString();
   const getJson = async (endpoint: string, user = "alice", extra: Record<string, string> = {}) => {
@@ -61,8 +68,11 @@ describe("subsonic compatibility API", () => {
   it("authenticates with Navidrome credentials and serves system endpoints", async () => {
     const { app, getJson, verify } = setup();
     const ping = await getJson("ping");
-    expect(ping["subsonic-response"]).toMatchObject({ status: "ok", version: "1.16.1", type: "nosvel" });
+    expect(ping["subsonic-response"]).toMatchObject({ status: "ok", version: "1.16.1", type: "navidrome" });
     expect(verify).toHaveBeenCalledWith(expect.objectContaining({ username: "alice", token: "tok", salt: "salt" }));
+
+    const license = await getJson("getLicense");
+    expect(license["subsonic-response"].license).toEqual({ valid: true, email: null, licenseExpires: null, trialExpires: null });
 
     const user = await getJson("getUser", "alice", { username: "alice" });
     expect(user["subsonic-response"].user).toMatchObject({ username: "alice", scrobblingEnabled: true, folder: [1] });
@@ -270,6 +280,70 @@ describe("subsonic compatibility API", () => {
     expect((await req("getShares"))["subsonic-response"].shares.share).toEqual([]);
     const podcasts = await req("getPodcasts");
     expect(podcasts["subsonic-response"].podcasts.channel).toEqual([]);
+  });
+});
+
+describe("Navic client contract", () => {
+  it("returns Subsonic polymorphic resources, chat, avatar and playlist covers", async () => {
+    const { app, q, getJson, db, t1, alice } = setup(
+      undefined,
+      async (memberId) => memberId === alice.id ? { mime: "image/png", data: new Uint8Array([137, 80, 78, 71]) } : null,
+    );
+    const base = [["u", "alice"], ["t", "tok"], ["s", "salt"], ["v", "1.16.1"], ["c", "Navic"], ["f", "json"]];
+    const req = async (endpoint: string, pairs: [string, string][] = []) =>
+      (await (await app.request(`/music/rest/${endpoint}.view?${new URLSearchParams([...base, ...pairs]).toString()}`)).json()) as any;
+
+    const song = await getJson("getSong", "alice", { id: t1.id });
+    expect(song["subsonic-response"].song.mediaType).toBe("song");
+
+    const share = (await req("createShare", [["id", t1.id], ["description", "navic share"]]))["subsonic-response"].shares.share[0];
+    expect(share.entry[0].mediaType).toBe("song");
+
+    await req("createBookmark", [["id", t1.id], ["position", "1234"]]);
+    const marks = await req("getBookmarks");
+    expect(marks["subsonic-response"].bookmarks.bookmark[0].entry.mediaType).toBe("song");
+
+    await req("savePlayQueue", [["id", t1.id], ["current", t1.id], ["position", "500"]]);
+    const queue = await req("getPlayQueue");
+    expect(queue["subsonic-response"].playQueue.entry[0].mediaType).toBe("song");
+
+    const emptyChat = await req("getChatMessages");
+    expect(emptyChat["subsonic-response"].chatMessages).toEqual({ chatMessage: [] });
+    const sent = await req("addChatMessage", [["message", "hello from Navic"]]);
+    expect(sent["subsonic-response"].status).toBe("ok");
+    const chat = await req("getChatMessages");
+    expect(chat["subsonic-response"].chatMessages.chatMessage[0]).toMatchObject({
+      username: "alice", message: "hello from Navic",
+    });
+    expect(typeof chat["subsonic-response"].chatMessages.chatMessage[0].time).toBe("number");
+
+    const radio = await req("createInternetRadioStation", [["name", "Radio"], ["streamUrl", "https://radio.example/stream"]]);
+    expect(radio["subsonic-response"].status).toBe("ok");
+    const radios = await req("getInternetRadioStations");
+    expect(radios["subsonic-response"].internetRadioStations.internetRadioStation[0]).toMatchObject({
+      name: "Radio", coverArt: null,
+    });
+
+    const avatar = await app.request(`/music/rest/getAvatar.view?${q("alice", { username: "alice" })}`);
+    expect(avatar.status).toBe(200);
+    expect(avatar.headers.get("content-type")).toBe("image/png");
+    expect(Array.from(new Uint8Array(await avatar.arrayBuffer()))).toEqual([137, 80, 78, 71]);
+
+    const created = await req("createPlaylist", [["name", "Cover list"], ["songId", t1.id]]);
+    const playlistId = created["subsonic-response"].playlist.id;
+    const { setPlaylistCover } = await import("../src/playlists.js");
+    expect(setPlaylistCover(db, alice.id, playlistId, "image/jpeg", new Uint8Array([1, 2, 3]))).toBe(true);
+    const pl = await getJson("getPlaylist", "alice", { id: playlistId });
+    expect(pl["subsonic-response"].playlist.coverArt).toBe("pl-" + playlistId);
+    const cover = await app.request(`/music/rest/getCoverArt.view?${q("alice", { id: "pl-" + playlistId })}`);
+    expect(cover.status).toBe(200);
+    expect(cover.headers.get("content-type")).toBe("image/jpeg");
+    expect(Array.from(new Uint8Array(await cover.arrayBuffer()))).toEqual([1, 2, 3]);
+
+    await req("savePlayQueueByIndex", [["id", t1.id], ["currentIndex", "0"], ["position", "777"]]);
+    const byIndex = await req("getPlayQueue");
+    expect(byIndex["subsonic-response"].playQueue.currentId).toBe(t1.id);
+    expect(byIndex["subsonic-response"].playQueue.position).toBe(777);
   });
 });
 

@@ -93,3 +93,35 @@ export function removePlaylistItem(db: DatabaseSync, memberId: string, playlistI
   if (Number(res.changes) > 0) db.prepare("UPDATE playlists SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), playlistId);
   return Number(res.changes) > 0;
 }
+
+export type PlaylistCover = { mime: string; data: Uint8Array };
+
+export function setPlaylistCover(db: DatabaseSync, memberId: string, playlistId: string, mime: string, data: Uint8Array): boolean {
+  const owned = db.prepare("SELECT id FROM playlists WHERE id = ? AND member_id = ? AND deleted_at IS NULL").get(playlistId, memberId);
+  if (!owned) return false;
+  const now = new Date().toISOString();
+  db.prepare(
+    "INSERT INTO playlist_covers (playlist_id, mime, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(playlist_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at",
+  ).run(playlistId, mime, data, now);
+  db.prepare("UPDATE playlists SET updated_at = ? WHERE id = ?").run(now, playlistId);
+  return true;
+}
+
+export function getPlaylistCover(db: DatabaseSync, memberId: string, playlistId: string): PlaylistCover | null {
+  const row = db.prepare(
+    "SELECT c.mime, c.data FROM playlist_covers c JOIN playlists p ON p.id = c.playlist_id WHERE c.playlist_id = ? AND p.member_id = ? AND p.deleted_at IS NULL",
+  ).get(playlistId, memberId) as { mime: string; data: Uint8Array } | undefined;
+  return row ? { mime: row.mime, data: row.data } : null;
+}
+
+export function playlistHasCover(db: DatabaseSync, playlistId: string): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM playlist_covers WHERE playlist_id = ?").get(playlistId));
+}
+
+export function deletePlaylistCover(db: DatabaseSync, memberId: string, playlistId: string): boolean {
+  const owned = db.prepare("SELECT id FROM playlists WHERE id = ? AND member_id = ? AND deleted_at IS NULL").get(playlistId, memberId);
+  if (!owned) return false;
+  const res = db.prepare("DELETE FROM playlist_covers WHERE playlist_id = ?").run(playlistId);
+  db.prepare("UPDATE playlists SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), playlistId);
+  return Number(res.changes) === 1;
+}

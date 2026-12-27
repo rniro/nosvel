@@ -4,6 +4,7 @@ import { openDb } from "../src/db.js";
 import { migrate } from "../src/schema.js";
 import { createMember } from "../src/members.js";
 import { createLibraryTrack } from "../src/libraryCatalog.js";
+import { addPlaylistItem, createPlaylist, getPlaylistCover } from "../src/playlists.js";
 import { registerNavidromeNative, createNavidromeNativeAuth } from "../src/portal/navidromeNative.js";
 
 function setup() {
@@ -83,5 +84,68 @@ describe("Navidrome native token auth", () => {
     const mismatch = createNavidromeNativeAuth("http://navidrome:4533/music", vi.fn(async () => new Response(JSON.stringify({ id: "other", userName: "bob" }))) as unknown as typeof fetch);
     expect(await mismatch(token)).toBeNull();
     expect(await auth("invalid")).toBeNull();
+  });
+});
+
+describe("Navidrome native Navic extensions", () => {
+  it("supports filters, playlist fields/covers and native share creation", async () => {
+    const { app, get, db, alice, t1 } = setup();
+    const created = createPlaylist(db, alice.id, "Navic Mix");
+    if (!created.ok) throw new Error(created.reason);
+    expect(addPlaylistItem(db, alice.id, created.id, t1.id)).toBe(true);
+
+    const single = (await (await get(`/music/api/song/${t1.id}`)).json()) as any;
+    expect(single).toMatchObject({ path: "member/a/t1.m4a", libraryPath: "/music", mediaType: "song" });
+    const filtered = (await (await get(
+      "/music/api/song?_filters=" + encodeURIComponent(JSON.stringify({ album_id: single.albumId })),
+    )).json()) as any[];
+    expect(filtered.map((s) => s.id)).toEqual(["t1", "t2"]);
+
+    const playlists = (await (await get("/music/api/playlist")).json()) as any[];
+    expect(playlists).toEqual([expect.objectContaining({
+      id: created.id, name: "Navic Mix", comment: "", songCount: 1, ownerId: alice.id,
+      public: true, path: "", sync: false, uploadedImage: "", imageAbsent: true,
+    })]);
+
+    const form = new FormData();
+    form.append("image", new File([new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3])], "cover.jpg", { type: "image/jpeg" }));
+    const upload = await app.request(`/music/api/playlist/${created.id}/image`, {
+      method: "POST",
+      headers: { "x-nd-authorization": "Bearer tok-a" },
+      body: form,
+    });
+    expect(upload.status).toBe(204);
+    const withCover = (await (await get(`/music/api/playlist/${created.id}`)).json()) as any;
+    expect(withCover.imageAbsent).toBe(false);
+    expect(withCover.uploadedImage).toBeTruthy();
+    expect(getPlaylistCover(db, alice.id, created.id)).toMatchObject({ mime: "image/jpeg" });
+
+    const remove = await app.request(`/music/api/playlist/${created.id}/image`, {
+      method: "DELETE",
+      headers: { "x-nd-authorization": "Bearer tok-a" },
+    });
+    expect(remove.status).toBe(204);
+    expect(((await (await get(`/music/api/playlist/${created.id}`)).json()) as any).imageAbsent).toBe(true);
+    expect(getPlaylistCover(db, alice.id, created.id)).toBeNull();
+
+    const shareRes = await app.request("/music/api/share", {
+      method: "POST",
+      headers: { "x-nd-authorization": "Bearer tok-a", "content-type": "application/json" },
+      body: JSON.stringify({
+        resourceIds: t1.id,
+        description: "native share",
+        downloadable: false,
+        expiresAt: "2030-01-02T03:04:05Z",
+      }),
+    });
+    expect(shareRes.status).toBe(200);
+    const share = (await shareRes.json()) as { id: string };
+    expect(share.id).toBeTruthy();
+    const row = db.prepare("SELECT member_id, description, item_ids, expires_at FROM subsonic_shares WHERE id = ?")
+      .get(share.id) as { member_id: string; description: string; item_ids: string; expires_at: string };
+    expect(row).toMatchObject({
+      member_id: alice.id, description: "native share", expires_at: "2030-01-02T03:04:05.000Z",
+    });
+    expect(JSON.parse(row.item_ids)).toEqual([t1.id]);
   });
 });

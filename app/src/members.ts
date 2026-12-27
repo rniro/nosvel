@@ -123,6 +123,7 @@ export function deleteMemberAccount(db: DatabaseSync, memberId: string, now: Dat
     db.prepare("DELETE FROM podcast_episodes WHERE channel_id IN (SELECT id FROM podcast_channels WHERE member_id = ?)").run(memberId);
     db.prepare("DELETE FROM podcast_channels WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM subsonic_ratings WHERE member_id = ?").run(memberId);
+    db.prepare("DELETE FROM subsonic_chat_messages WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM subsonic_stars WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM library_tracks WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM friendships WHERE requester_id = ? OR addressee_id = ?").run(memberId, memberId);
@@ -130,6 +131,7 @@ export function deleteMemberAccount(db: DatabaseSync, memberId: string, now: Dat
     db.prepare("DELETE FROM download_jobs WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM upload_jobs WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM playlist_items WHERE playlist_id IN (SELECT id FROM playlists WHERE member_id = ?)").run(memberId);
+    db.prepare("DELETE FROM playlist_covers WHERE playlist_id IN (SELECT id FROM playlists WHERE member_id = ?)").run(memberId);
     db.prepare("DELETE FROM playlists WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM added_tracks WHERE member_id = ?").run(memberId);
     db.prepare("DELETE FROM channel_previews WHERE member_id = ?").run(memberId);

@@ -288,6 +288,12 @@ export function migrate(db: DatabaseSync): void {
       UNIQUE(playlist_id, track_id)
     );
     CREATE INDEX IF NOT EXISTS idx_playlist_items_playlist ON playlist_items(playlist_id, added_at);
+    CREATE TABLE IF NOT EXISTS playlist_covers (
+      playlist_id TEXT PRIMARY KEY REFERENCES playlists(id),
+      mime TEXT NOT NULL,
+      data BLOB NOT NULL,
+      updated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS friendships (
       requester_id TEXT NOT NULL REFERENCES members(id),
       addressee_id TEXT NOT NULL REFERENCES members(id),
@@ -368,6 +374,15 @@ export function migrate(db: DatabaseSync): void {
       visit_count INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_subsonic_shares_member ON subsonic_shares(member_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS subsonic_chat_messages (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL REFERENCES members(id),
+      username TEXT NOT NULL,
+      message TEXT NOT NULL,
+      created_at_ms INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_subsonic_chat_messages_time ON subsonic_chat_messages(created_at_ms, id);
     CREATE TABLE IF NOT EXISTS podcast_channels (
       id TEXT PRIMARY KEY,
       member_id TEXT NOT NULL REFERENCES members(id),
