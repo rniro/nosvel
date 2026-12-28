@@ -13,6 +13,7 @@ export type Candidate = {
   releaseDate?: string;
   channelId?: string;
   channelUrl?: string;
+  liveStatus?: string;
 };
 export type RunFn = (bin: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
 
@@ -109,7 +110,54 @@ function toCandidate(e: Record<string, unknown>): Candidate {
   if (typeof e.channel_url === "string" && /^https?:\/\//i.test(e.channel_url)) candidate.channelUrl = e.channel_url;
   const releaseDate = releaseDateOf(e);
   if (releaseDate) candidate.releaseDate = releaseDate;
+  if (typeof e.live_status === "string" && e.live_status) candidate.liveStatus = e.live_status;
   return candidate;
+}
+
+const PODCAST_TITLE = /(?:podcast|ポッドキャスト)/i;
+const SHORT_TITLE = /#shorts?(?![A-Za-z])|【 *shorts? *】/i;
+const LIVE_STATUSES = new Set(["live", "was_live", "is_live", "is_upcoming", "post_live"]);
+const NON_MEDIA_TITLE_PATTERNS: RegExp[] = [
+  /朗読/,
+  /小説\s*(?:PV|最新作|『|「)/i,
+  /小説PV/i,
+  /(?:新作|最新作)小説/,
+  /文庫版?\s*PV/i,
+  /コミック連載|連載中/,
+  /クロスフェード|crossfade/i,
+  /ティーザー|ティザー|teaser/i,
+  /予告編|予告映像|trailer/i,
+  /開催決定|再上映/,
+  /アフタートーク|after\s*talk/i,
+  /アフターミュージック/i,
+  /雑談|座談会|対談|インタビュー/i,
+  /トーク/,
+  /メイキング|making\s*of|舞台裏|撮影風景|オフショット/i,
+  /告知|お知らせ|announcement/i,
+  /チャンネル登録/,
+  /歌枠|生配信|ライブ配信|初配信|同時視聴|待機所/,
+  /切り抜き/,
+  /ラジオ/,
+  /ダイジェスト/i,
+];
+
+function isShortsUrl(raw: string): boolean {
+  try {
+    return new URL(raw).pathname.startsWith("/shorts/");
+  } catch {
+    return false;
+  }
+}
+
+export function isMusicOrPodcastCandidate(c: Candidate): boolean {
+  const title = c.title.trim();
+  if (isShortsUrl(c.url) || SHORT_TITLE.test(title)) return false;
+  if (PODCAST_TITLE.test(title)) return true;
+  if (NON_MEDIA_TITLE_PATTERNS.some((re) => re.test(title))) return false;
+  if (c.liveStatus && LIVE_STATUSES.has(c.liveStatus)) return false;
+  if (c.durationSec > 0 && c.durationSec < 60) return false;
+  if (c.durationSec > 15 * 60) return false;
+  return true;
 }
 
 export function parseCandidates(stdout: string): Candidate[] {
@@ -182,6 +230,7 @@ export function createYtDlp(opts: { run?: RunFn; bin?: string } = {}) {
         if (!candidate.videoId) candidate.videoId = id;
         if (candidate.durationSec <= 0) candidate.durationSec = 0;
         seen.add(id);
+        if (!isMusicOrPodcastCandidate(candidate)) continue;
         out.push(candidate);
         if (out.length >= limit) break;
       }
@@ -207,7 +256,7 @@ export function createYtDlp(opts: { run?: RunFn; bin?: string } = {}) {
       const entries = (data.entries ?? []).filter((e) => e && typeof e === "object" && e.id);
       const items = entries
         .map(toCandidate)
-        .filter((c) => isYoutubeVideoUrl(c.url) && c.title !== "[Private video]" && c.title !== "[Deleted video]");
+        .filter((c) => isYoutubeVideoUrl(c.url) && c.title !== "[Private video]" && c.title !== "[Deleted video]" && isMusicOrPodcastCandidate(c));
       return {
         title: String(data.channel ?? data.uploader ?? data.title ?? normalized),
         channelUrl: normalized,
@@ -262,7 +311,7 @@ export function createYtDlp(opts: { run?: RunFn; bin?: string } = {}) {
       const { stdout } = await run(bin, ["--flat-playlist", "--dump-single-json", "--no-warnings", "--playlist-end", String(limit), browseUrl]);
       const data = JSON.parse(stdout) as { title?: unknown; entries?: Record<string, unknown>[] };
       const entries = (data.entries ?? []).filter((e) => e && typeof e === "object" && e.id);
-      const items = entries.map(toCandidate).filter((c) => isYoutubeVideoUrl(c.url));
+      const items = entries.map(toCandidate).filter((c) => isYoutubeVideoUrl(c.url) && isMusicOrPodcastCandidate(c));
       return { title: String(data.title ?? browseUrl), channelUrl: browseUrl, items, truncated: entries.length >= limit };
     },
     async download(url: string, workDir: string, o: { playlist?: boolean } = {}): Promise<void> {

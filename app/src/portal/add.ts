@@ -123,7 +123,7 @@ export function registerAdd(app: Hono, ctx: PortalContext): void {
 </details>
 <details class="add-advanced">
 <summary>チャンネルからまとめて追加</summary>
-<p class="hint">YouTube チャンネルの URL または @ハンドルを入力すると、先に動画一覧を表示します。確認後にまとめて追加します（Shorts・ライブは対象外）。</p>
+<p class="hint">YouTube チャンネルの URL または @ハンドルを入力すると、先に動画一覧を表示します。確認後にまとめて追加します（楽曲・Podcast以外、Shorts・ライブは対象外）。</p>
 <form method="post" action="/share/add/channel-search">
   <label>チャンネル名で検索<input name="channelQuery" required></label>
   <altcha-widget challenge="/share/api/altcha"></altcha-widget>

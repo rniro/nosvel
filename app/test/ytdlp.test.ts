@@ -34,6 +34,37 @@ describe("ytdlp", () => {
     }]);
   });
 
+  it("filters search results to music and podcasts only", async () => {
+    const yt = createYtDlp({ run: async () => ({ stdout: JSON.stringify({ entries: [
+      { id: "aaaaaaaaaaa", title: "【歌ってみた】Song A", channel: "Artist A", duration: 213 },
+      { id: "bbbbbbbbbbb", title: "【朗読】カンザキイオリ 小説『命に嫌われている。』", channel: "Iori", duration: 500 },
+      { id: "ccccccccccc", title: "小説PV 最新作", channel: "Iori", duration: 120 },
+      { id: "ddddddddddd", title: "2nd Album クロスフェード", channel: "Iori", duration: 300 },
+      { id: "eeeeeeeeeee", title: "爆弾【予告編】", channel: "Iori", duration: 90 },
+      { id: "fffffffffff", title: "Song #Shorts", channel: "Iori", duration: 200 },
+      { id: "ggggggggggg", title: "アフターミュージック", channel: "Iori", duration: 9005, live_status: "was_live" },
+      { id: "hhhhhhhhhhh", title: "【Podcast】第1回 雑談", channel: "Radio", duration: 3600 },
+    ] }), stderr: "" }) });
+    const res = await yt.search("test", 20);
+    expect(res.map((c) => c.videoId)).toEqual(["aaaaaaaaaaa", "hhhhhhhhhhh"]);
+  });
+
+  it("filters non-music and live entries from channel lists", async () => {
+    const yt = createYtDlp({ run: async () => ({ stdout: JSON.stringify({
+      channel: "Iori",
+      entries: [
+        { id: "aaaaaaaaaaa", title: "正体/カンザキイオリ", duration: 294, url: "https://www.youtube.com/watch?v=aaaaaaaaaaa" },
+        { id: "bbbbbbbbbbb", title: "【朗読】小説", duration: 500, url: "https://www.youtube.com/watch?v=bbbbbbbbbbb" },
+        { id: "ccccccccccc", title: "小説PV", duration: 120, url: "https://www.youtube.com/watch?v=ccccccccccc" },
+        { id: "ddddddddddd", title: "Live", duration: 300, url: "https://www.youtube.com/watch?v=ddddddddddd", live_status: "was_live" },
+        { id: "eeeeeeeeeee", title: "#Shorts clip", duration: 30, url: "https://www.youtube.com/watch?v=eeeeeeeeeee" },
+        { id: "fffffffffff", title: "【Podcast】第1回", duration: 3600, url: "https://www.youtube.com/watch?v=fffffffffff" },
+      ],
+    }), stderr: "" }) });
+    const res = await yt.fetchChannel("@foo", 50);
+    expect(res.items.map((c) => c.videoId)).toEqual(["aaaaaaaaaaa", "fffffffffff"]);
+  });
+
   it("downloads m4a with thumbnail into per-job workdir", async () => {
     let args: string[] = [];
     const yt = createYtDlp({ run: async (_bin, a) => { args = a; return { stdout: "", stderr: "" }; } });
