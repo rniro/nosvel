@@ -177,7 +177,7 @@ function songJson(track: LibraryTrack, state: UserState = emptyState()): Record<
   if (track.channels !== null) song.channelCount = track.channels;
   if (track.genre) {
     song.genre = track.genre;
-    song.genres = [track.genre];
+    song.genres = [{ name: track.genre }];
   } else {
     song.genres = [];
   }
@@ -219,7 +219,7 @@ function albumJson(tracks: LibraryTrack[], includeSongs: boolean, state: UserSta
   if (year !== undefined) album.year = year;
   if (genre) {
     album.genre = genre;
-    album.genres = [genre];
+    album.genres = [{ name: genre }];
   } else {
     album.genres = [];
   }
@@ -478,7 +478,7 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     if (!member || member.status !== "active") return subsonicError(40, "Wrong username or password");
 
     if (endpoint === "ping") return subsonicOk();
-    if (endpoint === "getOpenSubsonicExtensions") return subsonicOk({ openSubsonicExtensions: [{ name: "playbackReport", versions: [1] }] });
+    if (endpoint === "getOpenSubsonicExtensions") return subsonicOk({ openSubsonicExtensions: [{ name: "playbackReport", versions: [1] }, { name: "songLyrics", versions: [1] }] });
     if (endpoint === "getLicense") return subsonicOk({ license: { valid: true, email: null, licenseExpires: null, trialExpires: null } });
 
     if (endpoint === "stream" || endpoint === "download") {
@@ -532,7 +532,7 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     }
 
     if (endpoint === "getMusicFolders") {
-      return subsonicOk({ musicFolders: { musicFolder: [{ id: 1, name: "Nosvel" }] } });
+      return subsonicOk({ musicFolders: { musicFolder: [{ id: "1", name: "Nosvel" }] } });
     }
 
     const isAdmin = Boolean(deps.isAdminMember?.(member.id));
@@ -850,29 +850,41 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     }
 
     if (endpoint === "tokenInfo") return subsonicOk({ tokenInfo: { username: member.username } });
-    if (endpoint === "nowPlaying") {
+    if (endpoint === "getNowPlaying" || endpoint === "nowPlaying") {
       const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
       const rows = deps.db.prepare(
-        `SELECT m.username, p.updated_at, p.state
+        `SELECT m.id AS member_id, m.username, p.track_id, p.updated_at, p.state
            FROM subsonic_playback_positions p JOIN members m ON m.id = p.member_id
           WHERE p.state IN ('playing', 'starting') AND p.updated_at >= ?
           ORDER BY p.updated_at DESC LIMIT 20`,
-      ).all(cutoff) as { username: string; updated_at: string; state: string }[];
+      ).all(cutoff) as { member_id: string; username: string; track_id: string; updated_at: string; state: string }[];
       return subsonicOk({
         nowPlaying: {
-          entry: rows.map((row, index) => ({
-            username: row.username,
-            minutesAgo: Math.max(0, Math.floor((Date.now() - Date.parse(row.updated_at)) / 60000)),
-            playerId: index,
-            playerName: "Nosvel",
-          })),
+          entry: rows.map((row, index) => {
+            const track = getLibraryTrack(deps.db, row.member_id, row.track_id);
+            return {
+              username: row.username,
+              minutesAgo: Math.max(0, Math.floor((Date.now() - Date.parse(row.updated_at)) / 60000)),
+              playerId: index,
+              playerName: "Nosvel",
+              id: track?.id ?? row.track_id,
+              title: track?.title ?? "",
+              ...(track ? {
+                artist: track.artist,
+                album: track.album,
+                coverArt: albumId(track),
+                contentType: track.mimeType,
+                ...(track.durationSec !== null ? { duration: Math.round(track.durationSec) } : {}),
+              } : {}),
+            };
+          }),
         },
       });
     }
     if (endpoint === "getMusicDirectory") {
       const id = q.id ?? "1";
       return subsonicOk({
-        directory: { id, name: "Nosvel", parent: null, starred: null, userRating: null, averageRating: null, playCount: 0, entry: [] },
+        directory: { id, name: "Nosvel", parent: null, starred: null, userRating: null, averageRating: null, playCount: 0, child: [] },
       });
     }
     if (endpoint === "getSongsByGenre") {
@@ -1047,7 +1059,7 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     }
 
     if (endpoint === "star" || endpoint === "unstar") {
-      const ids = raw.getAll("id");
+      const ids = [...raw.getAll("id"), ...raw.getAll("albumId"), ...raw.getAll("artistId")];
       if (!ids.length) return subsonicError(10, "Required parameter is missing");
       const star = endpoint === "star";
       for (const id of ids) {
@@ -1120,16 +1132,27 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     }
 
     if (endpoint === "createPlaylist") {
-      const name = (q.name ?? "").trim();
-      if (!name) return subsonicError(10, "Required parameter is missing");
-      const created = createPlaylist(deps.db, member.id, name);
-      if (!created.ok) return subsonicError(0, created.reason);
+      const playlistId = (q.playlistId ?? "").trim();
+      let targetId: string;
+      if (playlistId) {
+        const existing = getPlaylist(deps.db, playlistId);
+        if (!existing || existing.memberId !== member.id) return subsonicError(70, "Requested data was not found");
+        deps.db.prepare("DELETE FROM playlist_items WHERE playlist_id = ?").run(existing.id);
+        targetId = existing.id;
+      } else {
+        const name = (q.name ?? "").trim();
+        if (!name) return subsonicError(10, "Required parameter is missing");
+        const created = createPlaylist(deps.db, member.id, name);
+        if (!created.ok) return subsonicError(0, created.reason);
+        targetId = created.id;
+      }
       for (const songId of raw.getAll("songId")) {
         const track = getLibraryTrack(deps.db, member.id, songId);
         if (!track) continue;
-        addPlaylistItem(deps.db, member.id, created.id, track.id);
+        addPlaylistItem(deps.db, member.id, targetId, track.id);
       }
-      const pl = getPlaylist(deps.db, created.id)!;
+      deps.db.prepare("UPDATE playlists SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), targetId);
+      const pl = getPlaylist(deps.db, targetId)!;
       return subsonicOk({ playlist: playlistJson(deps.db, pl, true, state, member.username, member.id) });
     }
 
@@ -1209,11 +1232,13 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
         genres.set(track.genre, entry);
       }
       return subsonicOk({
-        genres: [...genres.entries()].map(([value, v]) => ({
-          value,
-          songCount: v.songCount,
-          albumCount: v.albums.size,
-        })),
+        genres: {
+          genre: [...genres.entries()].map(([value, v]) => ({
+            value,
+            songCount: v.songCount,
+            albumCount: v.albums.size,
+          })),
+        },
       });
     }
 
@@ -1342,7 +1367,7 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
       const genreText = genres.size ? ` / ジャンル: ${[...genres].join(", ")}` : "";
       const biography = `${name} — ${own.length}曲 / ${albumCount}アルバム${genreText}`;
       return subsonicOk({
-        artistInfo: {
+        [endpoint === "getArtistInfo2" ? "artistInfo2" : "artistInfo"]: {
           biography,
           smallImageUrl: "",
           mediumImageUrl: "",
@@ -1482,13 +1507,43 @@ export function registerSubsonic(app: Hono, deps: SubsonicDeps): void {
     }
 
     if (endpoint === "getSimilarSongs" || endpoint === "getSimilarSongs2") {
-      const seed = getLibraryTrack(deps.db, member.id, q.id ?? "");
-      if (!seed) return subsonicError(70, "Requested data was not found");
+      const seedId = q.id ?? "";
+      let seeds: LibraryTrack[] = [];
+      const excluded = new Set<string>();
+      let found = false;
+      const seedTrack = getLibraryTrack(deps.db, member.id, seedId);
+      if (seedTrack) {
+        found = true;
+        seeds = [seedTrack];
+        excluded.add(seedTrack.id);
+      } else if (seedId.startsWith("al-") || seedId.startsWith("alb_")) {
+        const candidate = seedId.startsWith("alb_") ? seedId.slice(4) : seedId.slice(3);
+        const group = groupAlbums(tracks).find((g) => candidate === g.id || candidate.startsWith(g.id + "_"));
+        if (group) {
+          found = true;
+          seeds = group.tracks;
+          for (const track of group.tracks) excluded.add(track.id);
+        }
+      } else if (seedId.startsWith("ar-") || seedId.startsWith("art_")) {
+        const candidate = seedId.startsWith("art_") ? seedId.slice(4) : seedId.slice(3);
+        const names = new Set<string>();
+        for (const track of tracks) {
+          names.add(track.artist);
+          names.add(track.albumArtist || track.artist);
+        }
+        const name = [...names].find((name) => artistId(name) === seedId || artistId(name) === candidate);
+        if (name) {
+          found = true;
+          seeds = tracks.filter((t) => t.artist === name || t.albumArtist === name);
+        }
+      }
+      if (!found) return subsonicError(70, "Requested data was not found");
       const limit = queryNumber(q.count, 50, 500);
-      const scored = scoreSimilarTracks(seed, tracks)
+      const scored = similarSongsFromSeeds(seeds, tracks, excluded)
         .slice(0, limit)
         .map((entry) => songJson(entry.track, state));
-      return subsonicOk({ similarSongs: { song: scored } });
+      const key = endpoint === "getSimilarSongs2" ? "similarSongs2" : "similarSongs";
+      return subsonicOk({ [key]: { song: scored } });
     }
 
     return subsonicError(70, "Requested data was not found");
@@ -1507,6 +1562,35 @@ function scoreSimilarTracks(seed: LibraryTrack, tracks: LibraryTrack[]): { track
       if (albumId(t) === albumId(seed)) score += 1;
       const y = yearOf(t.date);
       if (seedYear !== undefined && y !== undefined && Math.abs(seedYear - y) <= 1) score += 1;
+      return { track: t, score };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score || a.track.title.localeCompare(b.track.title));
+}
+
+function similarSongsFromSeeds(
+  seeds: LibraryTrack[],
+  tracks: LibraryTrack[],
+  excluded: Set<string>,
+): { track: LibraryTrack; score: number }[] {
+  const seedArtists = new Set<string>();
+  const seedGenres = new Set<string>();
+  const seedYears = new Set<number>();
+  for (const seed of seeds) {
+    seedArtists.add(seed.artist);
+    seedArtists.add(seed.albumArtist || seed.artist);
+    if (seed.genre) seedGenres.add(seed.genre.toLowerCase());
+    const year = yearOf(seed.date);
+    if (year !== undefined) seedYears.add(year);
+  }
+  return tracks
+    .filter((t) => !excluded.has(t.id))
+    .map((t) => {
+      let score = 0;
+      if (seedArtists.has(t.artist) || seedArtists.has(t.albumArtist || t.artist)) score += 3;
+      if (t.genre && seedGenres.has(t.genre.toLowerCase())) score += 2;
+      const y = yearOf(t.date);
+      if (y !== undefined && [...seedYears].some((seedYear) => Math.abs(seedYear - y) <= 1)) score += 1;
       return { track: t, score };
     })
     .filter((entry) => entry.score > 0)
