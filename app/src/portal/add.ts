@@ -333,13 +333,13 @@ ${pageNumber > 0 ? `<p class="bulk-actions"><a href="/share/add/channel/${esc(pr
   app.get("/share/add", authed(current, async (c, member) => {
     const accepted = c.req.query("accepted");
     const notice = accepted === "batch"
-      ? "まとめて追加を受け付けました。完了すると SimpleX に通知します。"
+      ? "まとめて追加を受け付けました。完了すると Web通知で通知します。"
       : accepted === "single"
-        ? "追加を受け付けました。完了すると SimpleX に通知します。"
+        ? "追加を受け付けました。完了すると Web通知で通知します。"
         : accepted === "retry"
-          ? "再追加を受け付けました。完了すると SimpleX に通知します。"
+          ? "再追加を受け付けました。完了すると Web通知で通知します。"
           : accepted === "channel"
-            ? "チャンネルの動画をまとめて受け付けました。完了すると SimpleX に通知します。"
+            ? "チャンネルの動画をまとめて受け付けました。完了すると Web通知で通知します。"
             : "";
     let body = c.req.query("uploaded") ? '<p class="msg">音源ファイルをアップロードしました。</p>' : notice ? `<p class="msg">${esc(notice)}</p>` : "";
     const query = c.req.query("q");

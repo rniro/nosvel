@@ -12,8 +12,8 @@ COPYFILE_DISABLE=1 tar \
   -czf - app | ssh edge "sudo rm -rf /opt/music-community/app/src /opt/music-community/app/test /opt/music-community/app/scripts && sudo tar -C /opt/music-community -xzf -"
 ssh edge 'bash -s' <<'REMOTE'
 set -e
-sudo find /opt/music-community/app /opt/music-community/infra/scripts /opt/music-community/infra/systemd /opt/music-community/infra/nginx /opt/music-community/infra/simplex -name '._*' -delete 2>/dev/null || true
-sudo chown -R deploy:deploy /opt/music-community/app /opt/music-community/infra/scripts /opt/music-community/infra/systemd /opt/music-community/infra/nginx /opt/music-community/infra/simplex
+sudo find /opt/music-community/app /opt/music-community/infra/scripts /opt/music-community/infra/systemd /opt/music-community/infra/nginx -name '._*' -delete 2>/dev/null || true
+sudo chown -R deploy:deploy /opt/music-community/app /opt/music-community/infra/scripts /opt/music-community/infra/systemd /opt/music-community/infra/nginx
 sudo chown deploy:deploy /opt/music-community/infra/compose/docker-compose.yml
 cd /opt/music-community
 sudo docker build --build-arg NOSVEL_CACHEBUST=$(date +%s) -t music-community-app:latest /opt/music-community/app 2>&1 | tail -3

@@ -20,7 +20,7 @@ export function registerAssets(app: Hono, _ctx: PortalContext): void {
     return new Response(await altchaJs, { headers: { "content-type": "text/javascript; charset=utf-8" } });
   });
 
-  let iconPromises: { site: Promise<Buffer>; simplex: Promise<Buffer> } | null = null;
+  let siteIcon: Promise<Buffer> | null = null;
   app.get("/share/manifest.webmanifest", (c) => c.json({
     name: "Nosvel Music Community Server",
     short_name: "Nosvel",
@@ -53,21 +53,8 @@ export function registerAssets(app: Hono, _ctx: PortalContext): void {
   app.get("/share/assets/icon-512.png", async () => new Response(new Uint8Array(await pwaIcon("i512")), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } }));
 
   app.get("/share/assets/icon.png", async () => {
-    iconPromises ??= {
-      site: readFile(new URL("../../public/site-icon.png", import.meta.url)),
-      simplex: readFile(new URL("../../public/simplex-chat.png", import.meta.url)),
-    };
-    const data = await iconPromises.site;
-    return new Response(new Uint8Array(data), {
-      headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" },
-    });
-  });
-  app.get("/share/assets/simplex-chat.png", async () => {
-    iconPromises ??= {
-      site: readFile(new URL("../../public/site-icon.png", import.meta.url)),
-      simplex: readFile(new URL("../../public/simplex-chat.png", import.meta.url)),
-    };
-    const data = await iconPromises.simplex;
+    siteIcon ??= readFile(new URL("../../public/site-icon.png", import.meta.url));
+    const data = await siteIcon;
     return new Response(new Uint8Array(data), {
       headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" },
     });

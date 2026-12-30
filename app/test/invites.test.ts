@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { openDb } from "../src/db.js";
 import { migrate } from "../src/schema.js";
 import { createMember } from "../src/members.js";
-import { issueSetupToken, findUsableSetupToken, consumeSetupToken, createShortLink, findShortLink, issueSimplexLinkRequest, issuePortalInvite } from "../src/invites.js";
+import { issueSetupToken, findUsableSetupToken, consumeSetupToken, createShortLink, findShortLink } from "../src/invites.js";
 
 function setup() {
   const db = openDb(":memory:");
@@ -26,8 +26,8 @@ describe("setup tokens", () => {
   it("resolves short links until expiry", () => {
     const { db } = setup();
     const now = new Date("2026-01-01T00:00:00Z");
-    const { id } = createShortLink(db, "simplex:/invitation#x", 1000, now);
-    expect(findShortLink(db, id, new Date("2026-01-01T00:00:00Z"))).toBe("simplex:/invitation#x");
+    const { id } = createShortLink(db, "https://example.test/register#x", 1000, now);
+    expect(findShortLink(db, id, new Date("2026-01-01T00:00:00Z"))).toBe("https://example.test/register#x");
     expect(findShortLink(db, id, new Date("2026-01-01T00:00:02Z"))).toBeNull();
   });
 
@@ -36,18 +36,5 @@ describe("setup tokens", () => {
     const now = new Date("2026-01-01T00:00:00Z");
     const { token } = issueSetupToken(db, m.id, now);
     expect(findUsableSetupToken(db, token, new Date("2026-01-03T00:00:00Z"))).toBeNull();
-  });
-});
-
-describe("simplex link binding requests", () => {
-  it("allows only one pending link and rejects mixing relink with new-member invites", () => {
-    const { db, m } = setup();
-    const now = new Date("2026-01-01T00:00:00Z");
-    issueSimplexLinkRequest(db, m.id, now);
-    expect(() => issueSimplexLinkRequest(db, m.id, now)).toThrow(/pending/);
-    expect(() => issuePortalInvite(db, now)).toThrow(/pending/);
-    const later = new Date("2026-01-01T00:11:00Z");
-    expect(() => issuePortalInvite(db, later)).not.toThrow();
-    expect(() => issueSimplexLinkRequest(db, m.id, later)).toThrow(/portal invite/);
   });
 });

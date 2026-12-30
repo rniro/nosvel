@@ -8,7 +8,6 @@ export function hashToken(token: string): string {
 export const PORTAL_INVITE_TTL_MS = 10 * 60 * 1000;
 
 export function issuePortalInvite(db: DatabaseSync, now: Date = new Date()): { id: string; expiresAt: string } {
-  if (findUsableSimplexLinkRequest(db, now)) throw new Error("simplex link request pending");
   const id = randomUUID();
   const expiresAt = new Date(now.getTime() + PORTAL_INVITE_TTL_MS).toISOString();
   db.prepare("INSERT INTO portal_invites (id, issued_at, expires_at) VALUES (?, ?, ?)").run(
@@ -137,28 +136,6 @@ export function findShortLink(db: DatabaseSync, id: string, now: Date = new Date
     .prepare("SELECT target FROM short_links WHERE id = ? AND expires_at > ?")
     .get(id, now.toISOString()) as { target: string } | undefined;
   return row?.target ?? null;
-}
-
-export const SIMPLEX_LINK_TTL_MS = 10 * 60 * 1000;
-
-export function issueSimplexLinkRequest(db: DatabaseSync, memberId: string, now: Date = new Date()): { id: string; expiresAt: string } {
-  db.prepare("DELETE FROM simplex_link_requests WHERE used_at IS NULL AND expires_at <= ?").run(now.toISOString());
-  if (findUsableSimplexLinkRequest(db, now)) throw new Error("simplex link request pending");
-  if (findUsablePortalInvite(db, now)) throw new Error("portal invite pending");
-  const id = randomUUID();
-  const expiresAt = new Date(now.getTime() + SIMPLEX_LINK_TTL_MS).toISOString();
-  db.prepare("INSERT INTO simplex_link_requests (id, member_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(id, memberId, now.toISOString(), expiresAt);
-  return { id, expiresAt };
-}
-
-export function findUsableSimplexLinkRequest(db: DatabaseSync, now: Date = new Date()): { id: string; memberId: string } | null {
-  const row = db.prepare("SELECT id, member_id FROM simplex_link_requests WHERE used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1").get(now.toISOString()) as { id: string; member_id: string } | undefined;
-  return row ? { id: row.id, memberId: row.member_id } : null;
-}
-
-export function consumeSimplexLinkRequest(db: DatabaseSync, id: string, now: Date = new Date()): boolean {
-  const res = db.prepare("UPDATE simplex_link_requests SET used_at = ? WHERE id = ? AND used_at IS NULL").run(now.toISOString(), id);
-  return Number(res.changes) === 1;
 }
 
 export const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000;

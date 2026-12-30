@@ -1,13 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { SimplexClient } from "./simplex/client.js";
 import type { WebPushService } from "./webPush.js";
-import { findActiveById, listSimplexContacts } from "./members.js";
-import { issueLoginToken } from "./invites.js";
+import { findActiveById } from "./members.js";
 
 export type MemberNotifierDeps = {
   db: DatabaseSync;
-  simplex: Pick<SimplexClient, "sendDM">;
   publicUrl: string;
   reportError: (scope: string, err: unknown) => void;
   webPush?: Pick<WebPushService, "notifyMember">;
@@ -34,25 +31,6 @@ export function createMemberNotifier(deps: MemberNotifierDeps) {
         deps.reportError("Web Push 通知", err);
       }
     }
-    const contacts = listSimplexContacts(deps.db, memberId);
-    if (!contacts.length) return;
-    let lastErr: unknown;
-    for (const contact of contacts) {
-      let suffix = "";
-      try {
-        const { token } = issueLoginToken(deps.db, memberId);
-        suffix = `\n\nWebで確認・ログイン: ${base}/share/auth/token?token=${encodeURIComponent(token)}`;
-      } catch (err) {
-        deps.reportError("ログイントークン発行", err);
-      }
-      try {
-        await deps.simplex.sendDM(contact, `${text}${suffix}`);
-      } catch (err) {
-        deps.reportError("SimpleX メンバー通知", err);
-        lastErr = err;
-      }
-    }
-    if (lastErr) throw lastErr;
   };
 }
 

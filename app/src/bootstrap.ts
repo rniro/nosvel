@@ -3,21 +3,10 @@ import { openDb } from "./db.js";
 import { loadDbipCsv } from "./geoip.js";
 import { createNavidromeAdmin } from "./navidrome.js";
 import { migrate } from "./schema.js";
-import { createSimplexClient } from "./simplex/client.js";
 import { createSerialQueue } from "./queue.js";
 import { createRuntimeAlerts } from "./lifecycle.js";
 import { createWebPush } from "./webPush.js";
 import { dirname, resolve } from "node:path";
-import { readFileSync } from "node:fs";
-
-export function loadBotIcon(): string | undefined {
-  try {
-    const bytes = readFileSync(new URL("../public/bot-icon.png", import.meta.url));
-    return `data:image/png;base64,${bytes.toString("base64")}`;
-  } catch {
-    return undefined;
-  }
-}
 
 export async function createBootstrap() {
   const config = loadConfig();
@@ -32,8 +21,7 @@ export async function createBootstrap() {
     username: config.navidromeAdminUser,
     password: config.navidromeAdminPassword,
   });
-  const simplex = createSimplexClient({ wsUrl: config.simplexWsUrl });
-  const alerts = createRuntimeAlerts({ db, config, simplex });
+  const alerts = createRuntimeAlerts({ db, config });
   const webPush = createWebPush({
     db,
     config: {
@@ -55,8 +43,6 @@ export async function createBootstrap() {
     registrationQueue,
     linkIssueQueue,
     navidrome,
-    simplex,
-    botIcon: loadBotIcon(),
     alerts,
     webPush,
     geoRanges,

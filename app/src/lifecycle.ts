@@ -2,8 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 import type { AdminAlertDispatcher } from "./adminAlerts.js";
 import { createAdminAlertDispatcher } from "./adminAlerts.js";
 import type { Config } from "./config.js";
-import type { SimplexClient } from "./simplex/client.js";
-import type { SimplexRuntime } from "./simplex/runtime.js";
 import type { DownloadWorker } from "./downloadJobs.js";
 import type { UploadWorker } from "./uploadJobs.js";
 import type { Server } from "node:http";
@@ -11,24 +9,14 @@ import { createPortalServer, type PortalDeps } from "./portal.js";
 
 export function createRuntimeAlerts(deps: {
   db: DatabaseSync;
-  config: Pick<Config, "adminSimplexContacts" | "navidromeAdminPassword" | "sessionSecret" | "altchaHmacKey">;
-  simplex: Pick<SimplexClient, "sendDM">;
+  config: Pick<Config, "navidromeAdminPassword" | "sessionSecret" | "altchaHmacKey">;
 }): AdminAlertDispatcher {
   return createAdminAlertDispatcher({
     db: deps.db,
     ingestDir: "/alerts",
     secrets: [deps.config.navidromeAdminPassword, deps.config.sessionSecret, deps.config.altchaHmacKey],
     send: async (text) => {
-      if (!deps.config.adminSimplexContacts.length) throw new Error("ADMIN_SIMPLEX_CONTACTS が未設定です");
-      let lastErr: unknown;
-      for (const contact of deps.config.adminSimplexContacts) {
-        try {
-          await deps.simplex.sendDM(contact, text);
-        } catch (err) {
-          lastErr = err;
-        }
-      }
-      if (lastErr) throw lastErr;
+      console.error(text);
     },
   });
 }
@@ -56,18 +44,13 @@ export function installProcessErrorHandlers(
 }
 
 export async function startBackgroundServices(deps: {
-  simplex: Pick<SimplexClient, "connect">;
-  simplexRuntime: Pick<SimplexRuntime, "attach" | "configure">;
   alerts: Pick<AdminAlertDispatcher, "start">;
   downloadWorker: Pick<DownloadWorker, "resume">;
   uploadWorker: Pick<UploadWorker, "resume">;
 }): Promise<void> {
-  deps.simplexRuntime.attach();
-  await deps.simplex.connect();
   deps.alerts.start();
   deps.downloadWorker.resume();
   deps.uploadWorker.resume();
-  await deps.simplexRuntime.configure();
 }
 export async function launchPortalServer(options: {
   deps: PortalDeps;
@@ -84,14 +67,12 @@ type SignalEvents = {
 
 export function installShutdownHandlers(
   server: Pick<Server, "close">,
-  simplex: Pick<SimplexClient, "close">,
   proc: SignalEvents = process,
   exit: (code: number) => void = (code) => process.exit(code),
 ): void {
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     proc.on(signal, () => {
       server.close();
-      simplex.close();
       exit(0);
     });
   }

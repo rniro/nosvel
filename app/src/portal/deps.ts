@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Member } from "../members.js";
-import type { DownloadContext } from "../downloads.js";
-import type { ChannelFetchResult } from "../ytdlp.js";
+import type { Candidate, ChannelFetchResult } from "../ytdlp.js";
 import type { JobItemInput } from "../downloadJobs.js";
 import type { WebPushService } from "../webPush.js";
 import type { WebRegisterInput, WebRegisterResult } from "../webRegistration.js";
@@ -25,13 +24,12 @@ export type AuthPortalDeps = {
   updateUsername(userId: string, username: string): Promise<void>;
   setPassword(userId: string, password: string): Promise<void>;
   setupAccount?: (userId: string, username: string, password: string) => Promise<void>;
-  issueInvite?: (ip: string) => Promise<string | null>;
   issueWebInvite?: (ip: string) => Promise<string | null>;
   webRegistration?: (input: WebRegisterInput) => Promise<WebRegisterResult>;
 };
 
 export type DownloadPortalDeps = {
-  download?: Pick<DownloadContext, "search" | "remainingBytes">;
+  download?: { search(query: string): Promise<Candidate[]>; remainingBytes(memberId: string): Promise<number> };
   enqueueDownload?: (memberId: string, items: JobItemInput[]) => string | Promise<string>;
   channel?: {
     fetch(url: string): Promise<ChannelFetchResult>;
@@ -49,7 +47,6 @@ export type UploadPortalDeps = {
 };
 
 export type AccountPortalDeps = {
-  issueSimplexLink?: (memberId: string) => Promise<string>;
   avatar?: {
     set(memberId: string, mime: string, data: Uint8Array): Promise<void>;
     get(memberId: string): Promise<{ mime: string; data: Uint8Array } | null>;

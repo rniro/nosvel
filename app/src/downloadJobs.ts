@@ -457,7 +457,7 @@ export function createDownloadWorker(deps: DownloadWorkerDeps): DownloadWorker {
       async () => { for (const job of pending) await deliverNotification(job.id); },
       (err) => {
         console.error(label, err);
-        deps.reportError?.("SimpleX 通知再送", err);
+        deps.reportError?.("通知再送", err);
       },
     );
   }
@@ -488,7 +488,7 @@ export function createDownloadWorker(deps: DownloadWorkerDeps): DownloadWorker {
       markNotificationSent(db, jobId, now());
     } catch (err) {
       console.error("notify failed", err);
-      deps.reportError?.("SimpleX 通知", err);
+      deps.reportError?.("通知", err);
       scheduleNotificationRetry();
     }
   }

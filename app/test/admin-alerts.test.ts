@@ -31,7 +31,7 @@ describe("admin alerts", () => {
   it("delivers pending alerts and retries failures", async () => {
     const db = setup();
     const send = vi.fn(async (_text: string) => {});
-    send.mockRejectedValueOnce(new Error("simplex down"));
+    send.mockRejectedValueOnce(new Error("alert channel down"));
     const dispatcher = createAdminAlertDispatcher({ db, send, retryMs: 10 });
     dispatcher.start();
     dispatcher.report("ダウンロード", new Error("boom"));

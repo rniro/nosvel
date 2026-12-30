@@ -4,7 +4,6 @@ import {
   deleteMemberAccount,
   findByUsername,
   findActiveById,
-  listSimplexContacts,
   revokeMemberSessions,
   updateBio,
   updateUsername,
@@ -62,9 +61,6 @@ ${listFriends(deps.db, member.id).length ? `<ul>${listFriends(deps.db, member.id
   <label>新しいパスワード（8文字以上）<input name="next" type="password" autocomplete="new-password" minlength="8" required></label>
   <button type="submit">パスワード変更</button>
 </form>
-<h2>SimpleX Chat 連携</h2>
-<p>連携中: <strong>${listSimplexContacts(deps.db, member.id).length}件</strong></p>
-<form method="post" action="/share/mypage/simplex-link"><button type="submit">SimpleXアカウントを追加連携</button></form>
 <h2>Face ID / パスキー</h2>
 <p>登録済み: <strong>${countPasskeys(deps.db, member.id)}件</strong></p>
 ${listPasskeys(deps.db, member.id).length ? `<ul>${listPasskeys(deps.db, member.id).map((pk) => `<li>${esc(pk.createdAt.slice(0, 16).replace("T", " "))} <form method="post" action="/share/mypage/passkey/${esc(pk.id)}/delete" class="inline"><button type="submit">削除</button></form></li>`).join("")}</ul>` : ""}
@@ -184,17 +180,6 @@ ${listHtml}`));
   app.post("/share/mypage/passkey/:id/delete", authed(current, (c, member) => {
     deletePasskey(deps.db, member.id, c.req.param("id")!);
     return c.redirect("/share/mypage", 303);
-  }));
-
-  app.post("/share/mypage/simplex-link", authed(current, async (c, member) => {
-    if (!deps.issueSimplexLink) return c.html(page("SimpleX連携", '<p class="msg">SimpleX連携は現在利用できません。</p>'), 503);
-    try {
-      const link = await deps.issueSimplexLink(member.id);
-      return c.html(page("SimpleXアカウント追加連携", `<p>このリンクを別のSimpleXアカウントで開くと、現在のNosvelアカウントに連携されます（10分有効・1回限り）。</p><p><a href="${esc(link)}">${esc(link)}</a></p><p><a href="/share/mypage">マイページへ戻る</a></p>`));
-    } catch (err) {
-      reportPortalError(c, "SimpleX連携リンク発行", err);
-      return c.html(page("SimpleX連携", '<p class="msg">連携リンクの発行に失敗しました。</p>'), 502);
-    }
   }));
 
   app.post("/share/mypage/delete", authed(current, async (c, member) => {

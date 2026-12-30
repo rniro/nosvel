@@ -2,10 +2,6 @@ export type Config = {
   navidromeUrl: string;
   navidromeAdminUser: string;
   navidromeAdminPassword: string;
-  simplexWsUrl: string;
-  simplexGroupId?: string;
-  simplexDisplayName?: string;
-  adminSimplexContacts: string[];
   dbPath: string;
   provisionDir: string;
   healthPort: number;
@@ -62,13 +58,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     navidromeUrl: required("NAVIDROME_URL"),
     navidromeAdminUser: required("NAVIDROME_ADMIN_USER"),
     navidromeAdminPassword: required("NAVIDROME_ADMIN_PASSWORD"),
-    simplexWsUrl: env.SIMPLEX_WS_URL ?? "ws://127.0.0.1:5225",
-    simplexGroupId: env.SIMPLEX_GROUP_ID,
-    simplexDisplayName: env.SIMPLEX_DISPLAY_NAME?.trim() || "Nosvel",
-    adminSimplexContacts: (env.ADMIN_SIMPLEX_CONTACTS ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean),
     dbPath: env.DB_PATH ?? "/data/app.db",
     provisionDir: env.PROVISION_DIR ?? "/provision",
     healthPort: Number(env.HEALTH_PORT ?? 8080),

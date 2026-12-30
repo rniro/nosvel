@@ -29,7 +29,7 @@ export function announcementHtml(db: DatabaseSync): string {
 export function registerPortalExtras(app: Hono, deps: ExtraDeps, helpers: Helpers): void {
   const { current, page } = helpers;
   const operatorName = deps.operatorName || "Nosvel運営";
-  const operatorContact = deps.operatorContact || "管理者のSimpleX連絡先";
+  const operatorContact = deps.operatorContact || "管理者";
   app.get("/share/terms", (c) => c.html(page("利用規約", `
 <p>${esc(OPERATOR_LABEL)}${esc(operatorName)}</p>
 ${TERMS_BODY}
@@ -41,7 +41,7 @@ ${PRIVACY_BODY}
 <p>${esc(CONTACT_LABEL)}${esc(operatorContact)}</p>
 `)));
 
-  app.get("/share/forgot", (c) => c.html(page("パスワード再設定", "<p>ユーザー名を入力すると、連携済みSimpleXアカウントへ再設定リンクを送ります（該当アカウントがある場合）。</p><form method=\"post\" action=\"/share/forgot\"><label>ユーザー名<input name=\"username\" autocomplete=\"username\" required></label><button type=\"submit\">再設定リンクを送る</button></form>")));
+  app.get("/share/forgot", (c) => c.html(page("パスワード再設定", "<p>ユーザー名を入力すると、登録済みのWeb通知へ再設定リンクを送ります（該当アカウントがある場合）。</p><form method=\"post\" action=\"/share/forgot\"><label>ユーザー名<input name=\"username\" autocomplete=\"username\" required></label><button type=\"submit\">再設定リンクを送る</button></form>")));
   app.post("/share/forgot", async (c) => {
     const form = await c.req.parseBody();
     const username = String(form.username ?? "").trim();
@@ -65,7 +65,7 @@ ${PRIVACY_BODY}
         }
       } catch (err) { deps.reportError?.("パスワード再設定発行", err, { path: "/share/forgot" }); }
     }
-    return c.html(page("パスワード再設定", "<p class=\"msg\">該当するアカウントがある場合、SimpleXへ再設定リンクを送信しました。</p><p><a href=\"/share/login\">ログインへ戻る</a></p>"));
+    return c.html(page("パスワード再設定", "<p class=\"msg\">該当するアカウントがある場合、Web通知へ再設定リンクを送信しました。</p><p><a href=\"/share/login\">ログインへ戻る</a></p>"));
   });
   app.get("/share/reset", (c) => {
     c.header("referrer-policy", "no-referrer");

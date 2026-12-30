@@ -128,7 +128,7 @@ export function createUploadWorker(deps: UploadWorkerDeps): UploadWorker {
     try {
       await deps.notify(memberId, text);
     } catch (err) {
-      deps.reportError?.("SimpleX メンバー通知", err);
+      deps.reportError?.("メンバー通知", err);
     }
   }
 

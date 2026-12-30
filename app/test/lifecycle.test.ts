@@ -5,7 +5,6 @@ import { createRuntimeAlerts, installProcessErrorHandlers, installShutdownHandle
 
 function baseConfig(overrides: Record<string, unknown> = {}) {
   return {
-    adminSimplexContacts: ["admin-1"],
     navidromeAdminPassword: "nd-secret",
     sessionSecret: "session-secret",
     altchaHmacKey: "altcha-secret",
@@ -14,21 +13,19 @@ function baseConfig(overrides: Record<string, unknown> = {}) {
 }
 
 describe("runtime alerts", () => {
-  it("sends queued admin alerts to every configured admin contact", async () => {
+  it("records admin alerts and logs them without an external notification channel", async () => {
     const db = openDb(":memory:");
     migrate(db);
-    const sendDM = vi.fn(async () => {});
-    const alerts = createRuntimeAlerts({
-      db,
-      config: baseConfig({ adminSimplexContacts: ["admin-1", "admin-2"] }),
-      simplex: { sendDM },
-    });
-    alerts.report("テスト", new Error("boom-message"));
-    await alerts.flush();
-    expect(sendDM).toHaveBeenCalledTimes(2);
-    expect(sendDM.mock.calls[0][0]).toBe("admin-1");
-    expect(sendDM.mock.calls[1][0]).toBe("admin-2");
-    expect(String(sendDM.mock.calls[0][1])).toContain("boom-message");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const alerts = createRuntimeAlerts({ db, config: baseConfig() });
+      alerts.report("テスト", new Error("boom-message"));
+      await alerts.flush();
+      expect(errorSpy).toHaveBeenCalled();
+      expect(String(errorSpy.mock.calls[0]?.[0])).toContain("boom-message");
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 
@@ -61,16 +58,9 @@ describe("process error handlers", () => {
 });
 
 describe("background service startup", () => {
-  it("attaches handlers, connects, starts alerts, resumes workers, then configures simplex", async () => {
+  it("starts alerts and resumes workers", async () => {
     const calls: string[] = [];
     await startBackgroundServices({
-      simplex: {
-        connect: vi.fn(async () => { calls.push("connect"); }),
-      },
-      simplexRuntime: {
-        attach: vi.fn(() => { calls.push("attach"); }),
-        configure: vi.fn(async () => { calls.push("configure"); }),
-      },
       alerts: {
         start: vi.fn(() => { calls.push("alerts"); }),
       },
@@ -81,11 +71,11 @@ describe("background service startup", () => {
         resume: vi.fn(() => { calls.push("upload"); }),
       },
     });
-    expect(calls).toEqual(["attach", "connect", "alerts", "download", "upload", "configure"]);
+    expect(calls).toEqual(["alerts", "download", "upload"]);
   });
 });
 describe("shutdown handlers", () => {
-  it("closes the portal server and simplex connection on SIGINT and SIGTERM", () => {
+  it("closes the portal server on SIGINT and SIGTERM", () => {
     const handlers: Record<string, () => void> = {};
     const proc = {
       on(event: string, listener: () => void) {
@@ -93,13 +83,11 @@ describe("shutdown handlers", () => {
       },
     };
     const server = { close: vi.fn() };
-    const simplex = { close: vi.fn() };
     const exit = vi.fn();
-    installShutdownHandlers(server, simplex, proc, exit);
+    installShutdownHandlers(server, proc, exit);
     handlers.SIGINT();
     handlers.SIGTERM();
     expect(server.close).toHaveBeenCalledTimes(2);
-    expect(simplex.close).toHaveBeenCalledTimes(2);
     expect(exit).toHaveBeenCalledWith(0);
   });
 });

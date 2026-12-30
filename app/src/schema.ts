@@ -6,7 +6,6 @@ export function migrate(db: DatabaseSync): void {
       id TEXT PRIMARY KEY,
       navidrome_user_id TEXT NOT NULL UNIQUE,
       username TEXT NOT NULL,
-      simplex_contact TEXT UNIQUE,
       recovery_hash TEXT,
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
       created_at TEXT NOT NULL,
@@ -130,6 +129,7 @@ export function migrate(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_download_jobs_member ON download_jobs(member_id, created_at);
   `);
   ensureColumn(db, "members", "bio", "TEXT NOT NULL DEFAULT ''");
+  db.exec("DROP TABLE IF EXISTS simplex_link_requests; DROP TABLE IF EXISTS member_simplex_contacts;");
   ensureColumn(db, "admin_alerts", "details", "TEXT");
   ensureColumn(db, "download_jobs", "notification_text", "TEXT");
   ensureColumn(db, "download_jobs", "notified_at", "TEXT");
@@ -219,21 +219,6 @@ export function migrate(db: DatabaseSync): void {
       kind TEXT NOT NULL,
       expires_at TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS simplex_link_requests (
-      id TEXT PRIMARY KEY,
-      member_id TEXT NOT NULL REFERENCES members(id),
-      created_at TEXT NOT NULL,
-      expires_at TEXT NOT NULL,
-      used_at TEXT
-    );
-    CREATE TABLE IF NOT EXISTS member_simplex_contacts (
-      contact_id TEXT PRIMARY KEY,
-      member_id TEXT NOT NULL REFERENCES members(id),
-      created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_member_simplex_member ON member_simplex_contacts(member_id);
-    INSERT OR IGNORE INTO member_simplex_contacts (contact_id, member_id, created_at)
-      SELECT simplex_contact, id, created_at FROM members WHERE simplex_contact IS NOT NULL;
     CREATE TABLE IF NOT EXISTS used_altcha (
       signature TEXT PRIMARY KEY,
       expires_at TEXT NOT NULL

@@ -15,10 +15,8 @@ import { createTrackCache } from "./trackCache.js";
 import { createCloudIngest, createCloudMemberLibrary, remainingLibraryQuota } from "./cloudLibrary.js";
 import { createCoverArtProvider, deleteCoverArt } from "./coverArt.js";
 import { createMemberAccount } from "./memberAccount.js";
-import { createMemberRegistration } from "./memberRegistration.js";
 import { createMemberNotifier } from "./notifications.js";
 import { createNavidromeScanManager } from "./navidromeScan.js";
-import { createBotContext, createSimplexRuntime } from "./simplex/runtime.js";
 import { createPortalDeps } from "./portal/wiring.js";
 import { createNavidromeSubsonicAuth } from "./portal/subsonic.js";
 import { createNavidromeNativeAuth } from "./portal/navidromeNative.js";
@@ -32,8 +30,6 @@ const {
   registrationQueue,
   linkIssueQueue,
   navidrome,
-  simplex,
-  botIcon,
   alerts,
   webPush,
   geoRanges,
@@ -42,7 +38,6 @@ installProcessErrorHandlers(alerts);
 
 const notifyMemberWithLogin = createMemberNotifier({
   db,
-  simplex,
   publicUrl: config.publicUrl,
   reportError: (scope, err) => alerts.report(scope, err),
   webPush,
@@ -91,15 +86,6 @@ const memberAccount = createMemberAccount({
   avatarDir,
   ...(cloud ? { deleteCloudData: (memberId: string) => cloud.library.deleteMemberData(memberId) } : {}),
 });
-const memberRegistration = createMemberRegistration({
-  db,
-  navidrome,
-  provisioner,
-  libraryRoot: config.memberMusicRoot,
-  publicUrl: config.publicUrl,
-  cloudStorage: Boolean(cloud),
-  reportError: (scope, err) => alerts.report(scope, err),
-});
 const webRegistration = createWebRegistration({
   db,
   navidrome,
@@ -118,21 +104,10 @@ const scanManager = createNavidromeScanManager(navidrome, (scope, err) => {
   alerts.report(scope, err);
 });
 
-const ctx = createBotContext({
-  db,
-  navidrome,
-  simplex,
-  adminContacts: config.adminSimplexContacts,
-  register: memberRegistration,
-  registrationQueue,
-  downloadQueue,
-  ytdlp,
-  pipeline,
-  scanManager,
-  memberRootOf,
-  remainingQuota,
-  reportError: (scope, err) => alerts.report(scope, err),
-});
+const downloadContext = {
+  search: (query: string) => ytdlp.search(query),
+  remainingBytes: async (memberId: string) => remainingQuota(memberId) ?? 0,
+};
 
 const { downloadWorker, uploadWorker, memberUploads } = createMediaWorkers({
   config,
@@ -142,7 +117,7 @@ const { downloadWorker, uploadWorker, memberUploads } = createMediaWorkers({
   pipeline,
   scanManager,
   downloadQueue,
-  remainingBytes: ctx.dl!.remainingBytes,
+  remainingBytes: downloadContext.remainingBytes,
   memberRootOf,
   notify: (memberId, text) => notifyMemberWithLogin(memberId, text),
   ...(cloud ? {
@@ -155,27 +130,19 @@ const { downloadWorker, uploadWorker, memberUploads } = createMediaWorkers({
   } : {}),
 });
 
-const simplexRuntime = createSimplexRuntime({
-  simplex,
-  ctx,
-  alerts,
-  displayName: config.simplexDisplayName ?? "Nosvel",
-  botIcon,
-});
-await startBackgroundServices({ simplex, simplexRuntime, alerts, downloadWorker, uploadWorker });
+await startBackgroundServices({ alerts, downloadWorker, uploadWorker });
 
 const portalServer = await launchPortalServer({
   deps: createPortalDeps({
     config,
     db,
     navidrome,
-    simplex,
     alerts,
     geoRanges,
     linkIssueQueue,
     account: memberAccount,
     uploads: memberUploads,
-    downloadContext: ctx.dl,
+    downloadContext: config.enableYoutubeDownload ? downloadContext : undefined,
     ytdlp,
     downloadWorker,
     notifyMember: notifyMemberWithLogin,
@@ -197,4 +164,4 @@ const portalServer = await launchPortalServer({
   host: "0.0.0.0",
 });
 console.log(`app started, health on :${config.healthPort}`);
-installShutdownHandlers(portalServer, simplex);
+installShutdownHandlers(portalServer);

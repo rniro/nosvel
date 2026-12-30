@@ -33,7 +33,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     sessions,
     countryOf: () => "JP",
     ...nav,
-    issueInvite: vi.fn(async () => "https://simplex.test/invite/abc"),
+    issueWebInvite: vi.fn(async () => "https://legacy.example.com/share/register?invite=abc"),
     download: {
       search: vi.fn(async () => [
         {
@@ -185,7 +185,7 @@ describe("portal", () => {
     const joinHtml = await join.text();
     expect(joinHtml).toContain("参加リンク");
     expect(joinHtml).toContain("Web参加登録");
-    expect(joinHtml).toContain("SimpleX");
+    expect(joinHtml).not.toContain("SimpleX");
     expect(joinHtml).toContain("/share/credits");
   });
 
@@ -195,7 +195,7 @@ describe("portal", () => {
     expect(troubleshooting.status).toBe(200);
     const th = await troubleshooting.text();
     expect(th).not.toContain("SFTP に接続できない");
-    expect(th).toContain("SimpleX の通知が来ない");
+    expect(th).not.toContain("SimpleX");
     expect(th).toContain("チャンネル一覧は最大1000曲まで取得します");
     expect((await app.request("/share/clients")).status).toBe(404);
     expect((await app.request("/share/network")).status).toBe(404);
@@ -211,11 +211,11 @@ describe("portal", () => {
     const r3 = await b.app.request("/share/api/invite", { method: "POST", headers: { "x-real-ip": "1.2.3.4", "content-type": "application/json" }, body: JSON.stringify({ payload: "good" }) });
     expect(r3.status).toBe(200);
     const body = (await r3.json()) as { link: string; qr: string };
-    expect(body.link).toBe("https://simplex.test/invite/abc");
+    expect(body.link).toBe("https://legacy.example.com/share/register?invite=abc");
     expect(body.shortLink).toMatch(/^https:\/\/legacy\.example\.com\/share\/i\/[A-Za-z0-9_-]+$/);
     const redirect = await b.app.request(new URL(body.shortLink).pathname);
     expect(redirect.status).toBe(302);
-    expect(redirect.headers.get("location")).toBe("https://simplex.test/invite/abc");
+    expect(redirect.headers.get("location")).toBe("https://legacy.example.com/share/register?invite=abc");
     expect((await b.app.request("/share/i/nope")).status).toBe(404);
     expect(body.qr).toContain("<svg");
     const r4 = await b.app.request("/share/api/invite", { method: "POST", headers: { "x-real-ip": "1.2.3.4", "content-type": "application/json" }, body: JSON.stringify({ payload: "good" }) });
@@ -1119,17 +1119,14 @@ describe("search and library", () => {
 });
 
 describe("account settings and passkeys", () => {
-  it("issues simplex link and deletes account after confirmation", async () => {
-    const issueSimplexLink = vi.fn(async () => "https://simplex.chat/invite/test");
+  it("removes legacy SimpleX routes and deletes account after confirmation", async () => {
     const deleteAccount = vi.fn(async () => {});
-    const { app, admin } = setup({ issueSimplexLink, deleteAccount });
+    const { app, admin } = setup({ deleteAccount });
     const cookie = await loginCookie(app);
     for (const path of ["/share/mypage/sftp", "/share/mypage/ssh-key", "/share/mypage/smb-password"]) {
       expect((await app.request(path, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie }, body: "x=1" })).status).toBe(404);
     }
-    const link = await app.request("/share/mypage/simplex-link", { method: "POST", headers: { cookie } });
-    expect(link.status).toBe(200);
-    expect(await link.text()).toContain("https://simplex.chat/invite/test");
+    expect((await app.request("/share/mypage/simplex-link", { method: "POST", headers: { cookie } })).status).toBe(404);
     const badPw = await app.request("/share/mypage/delete", {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie }, body: "current=wrong&confirm=yes",
     });
@@ -1159,7 +1156,7 @@ describe("account settings and passkeys", () => {
 });
 
 describe("recovery, feedback and announcements", () => {
-  it("sends a SimpleX reset link and resets password once", async () => {
+  it("sends a Web notification reset link and resets password once", async () => {
     const { app, admin, nav, deps } = setup();
     const forgot = await app.request("/share/forgot", {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "username=admin",

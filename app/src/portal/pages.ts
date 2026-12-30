@@ -80,7 +80,6 @@ ${announcementHtml(deps.db)}
 <h2>使い方</h2>
 <ul>
 <li>曲の追加: Web の<a href="/share/add">曲を追加ページ</a>から行います</li>
-<li><img src="/share/assets/simplex-chat.png" alt="" width="24" height="32"> SimpleX Bot: 通知・ログインリンク専用（操作はWebで）</li>
 </ul>
 <h2>参加</h2>
 <p>参加リンクは <a href="/share/join">新規参加ページ</a> から発行できます。</p>
@@ -89,7 +88,7 @@ ${announcementHtml(deps.db)}
 <p>音源の著作権その他の権利は各権利者に帰属します。参加者は、自分が適法に利用できる音源のみを追加してください。</p>
 <p>NosvelのソースコードはGitHubでMITライセンスの下に公開しています。</p>
 <p><a href="https://github.com/rniro/nosvel" rel="noopener noreferrer">GitHub: deploy/nosvel</a></p>
-<p>権利者から削除の申し出があった場合は、確認後すみやかに削除します。連絡は SimpleX Chat で管理者までお願いします。</p>
+<p>権利者から削除の申し出があった場合は、確認後すみやかに削除します。連絡は管理者までお願いします。</p>
 <p><a href="/share/status">サービス状態・残りリソース</a></p>`)),
   );
 
@@ -99,7 +98,7 @@ ${announcementHtml(deps.db)}
 
   app.get("/share/troubleshooting", (c) =>
     c.html(page("トラブルシューティング", `
-<p>よくある問題と対処方法です。解決しない場合は SimpleX Chat で管理者へ連絡してください。</p>
+<p>よくある問題と対処方法です。解決しない場合は管理者へ連絡してください。</p>
 <h2>ログインできない</h2>
 <ul>
 <li>ユーザー名はマイページで変更できます。</li>
@@ -129,11 +128,6 @@ ${announcementHtml(deps.db)}
 <li>ジャケット・同期歌詞は取得できる場合のみ自動で埋め込みます。見つからない場合は手動で追加できません。</li>
 <li>歌詞は同名の <code>.lrc</code> ファイルとして保存されます。</li>
 </ul>
-<h2>SimpleX の通知が来ない</h2>
-<ul>
-<li>Bot をブロックしていないか確認してください。送信に失敗した通知は自動再送されます。</li>
-<li>SimpleX Chat の接続状態を確認してください。Botは通知専用のため、メッセージへの返信はありません。</li>
-</ul>
 `)),
   );
 
@@ -154,7 +148,7 @@ ${announcementHtml(deps.db)}
   <p><a id="shortLink" href="#"></a></p>
   <p><button type="button" id="copyShort">短縮リンクをコピー</button></p>
   <div id="qr"></div>
-  <p class="hint">ブラウザで開いて登録してください。リンクは 10 分間有効で、1 回だけ使えます。SimpleX連携は登録後にマイページから任意で設定できます。</p>
+  <p class="hint">ブラウザで開いて登録してください。リンクは 10 分間有効で、1 回だけ使えます。</p>
 </section>
 <script type="module" src="/share/assets/altcha.js"></script>
 `)),
@@ -169,7 +163,7 @@ ${announcementHtml(deps.db)}
     if (!(await verifyAltchaOnce(body.payload))) return c.json({ error: "確認に失敗しました。もう一度お試しください" }, 400);
     const g = deps.guard.check(ip);
     if (!g.ok) return c.json({ error: g.reason }, 429);
-    const issueInvite = deps.issueWebInvite ?? deps.issueInvite;
+    const issueInvite = deps.issueWebInvite;
     if (!issueInvite) return c.json({ error: "参加リンクの発行は現在準備中です" }, 503);
     let link: string | null;
     try {
@@ -195,11 +189,10 @@ ${announcementHtml(deps.db)}
 <h2>適法性・権利について</h2>
 <p>本サービスは個人向けの音楽ロッカーとして運営しており、音源の公開・再配布・販売を目的としません。</p>
 <p>音源の著作権その他の権利は各権利者に帰属します。参加者は、自分が適法に利用できる音源のみを追加してください。</p>
-<p>権利者から削除の申し出があった場合は、確認後すみやかに削除します。連絡は SimpleX Chat で管理者までお願いします。</p>
+<p>権利者から削除の申し出があった場合は、確認後すみやかに削除します。連絡は管理者までお願いします。</p>
 <h2>音楽・配信</h2>
 <ul>
 <li><a href="https://www.navidrome.org/" rel="noopener noreferrer">Navidrome</a> — GPL-3.0</li>
-<li><a href="https://simplex.chat/" rel="noopener noreferrer">SimpleX Chat</a> — AGPL-3.0</li>
 <li><a href="https://github.com/yt-dlp/yt-dlp" rel="noopener noreferrer">yt-dlp</a> — Unlicense</li>
 <li><a href="https://beets.io/" rel="noopener noreferrer">beets</a> — MIT</li>
 <li><a href="https://pypi.org/project/syncedlyrics/" rel="noopener noreferrer">syncedlyrics</a> — MIT</li>

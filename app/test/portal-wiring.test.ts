@@ -5,7 +5,6 @@ import { createMember } from "../src/members.js";
 import { parseDbipCsv } from "../src/geoip.js";
 import { createPortalDeps, type PortalWiringDeps } from "../src/portal/wiring.js";
 import type { NavidromeAdmin } from "../src/navidrome.js";
-import type { DownloadContext } from "../src/downloads.js";
 
 function setup(configOverrides: Partial<PortalWiringDeps["config"]> = {}) {
   const db = openDb(":memory:");
@@ -26,7 +25,6 @@ function setup(configOverrides: Partial<PortalWiringDeps["config"]> = {}) {
     createLibrary: vi.fn(async () => ({ id: "l1" })),
     assignLibrary: vi.fn(async () => {}),
   } as unknown as NavidromeAdmin;
-  const simplex = { createInviteLink: vi.fn(async () => "https://simplex.test/invite") };
   const alerts = { report: vi.fn(() => "alert-1") };
   const account = {
     deleteAccount: vi.fn(async () => {}),
@@ -36,11 +34,9 @@ function setup(configOverrides: Partial<PortalWiringDeps["config"]> = {}) {
     uploadFile: vi.fn(async () => ({ storedAs: "a.mp3" })),
     uploadStream: vi.fn(async () => ({ storedAs: "b.mp3" })),
   };
-  const downloadContext: DownloadContext = {
+  const downloadContext = {
     search: vi.fn(async () => []),
-    download: vi.fn(async () => []),
     remainingBytes: vi.fn(async () => 100),
-    pending: { set() {}, get() { return null; }, clear() {} },
   };
   const ytdlp = {
     fetchChannel: vi.fn(async () => ({ title: "Channel", channelUrl: "https://yt.test/channel", items: [], truncated: false })),
@@ -68,7 +64,6 @@ function setup(configOverrides: Partial<PortalWiringDeps["config"]> = {}) {
     config,
     db,
     navidrome,
-    simplex,
     alerts,
     geoRanges: parseDbipCsv("1.0.0.0,1.0.0.255,JP\n"),
     linkIssueQueue: { run: async (task) => task() },
@@ -79,7 +74,7 @@ function setup(configOverrides: Partial<PortalWiringDeps["config"]> = {}) {
     downloadWorker,
     notifyMember,
   });
-  return { db, member, navidrome, simplex, alerts, account, uploads, downloadContext, ytdlp, downloadWorker, notifyMember, deps };
+  return { db, member, navidrome, alerts, account, uploads, downloadContext, ytdlp, downloadWorker, notifyMember, deps };
 }
 
 describe("portal wiring", () => {
@@ -132,13 +127,10 @@ describe("portal wiring", () => {
     expect(await unconfigured.youtubeStatus?.()).toEqual({ enabled: true, ok: false, cookieAgeSec: null });
   });
 
-  it("serializes invite issuing and enforces pending invite state", async () => {
-    const { member, simplex, deps } = setup();
-    const link = await deps.issueInvite?.("1.2.3.4");
-    expect(link).toBe("https://simplex.test/invite");
-    expect(simplex.createInviteLink).toHaveBeenCalledTimes(1);
-    await expect(deps.issueSimplexLink?.(member.id)).rejects.toThrow("portal invite pending");
-    expect(simplex.createInviteLink).toHaveBeenCalledTimes(1);
+  it("has no SimpleX invite or link dependencies", () => {
+    const { deps } = setup();
+    expect("issueInvite" in deps).toBe(false);
+    expect("issueSimplexLink" in deps).toBe(false);
   });
 
   it("issues a web registration link and stores a portal invite", async () => {

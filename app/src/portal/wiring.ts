@@ -1,10 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Config } from "../config.js";
 import type { NavidromeAdmin } from "../navidrome.js";
-import type { SimplexClient } from "../simplex/client.js";
 import type { AdminAlertDispatcher } from "../adminAlerts.js";
 import type { IpRange } from "../geoip.js";
-import type { DownloadContext } from "../downloads.js";
 import type { DownloadWorker, JobItemInput } from "../downloadJobs.js";
 import type { ChannelFetchResult } from "../ytdlp.js";
 import type { Member } from "../members.js";
@@ -15,7 +13,7 @@ import { createInviteGuard } from "../guards.js";
 import { createSessionSigner } from "../session.js";
 import { lookupCountry } from "../geoip.js";
 import { createMember, findActiveById, findByUsername, updateUsername } from "../members.js";
-import { findUsablePortalInvite, findUsableSimplexLinkRequest, issuePortalInvite, issueSimplexLinkRequest } from "../invites.js";
+import { issuePortalInvite } from "../invites.js";
 import { createMemberLibrary } from "../memberLibrary.js";
 import { issueStreamToken, verifyStreamToken } from "../streamToken.js";
 
@@ -43,7 +41,6 @@ export type PortalWiringDeps = {
   >;
   db: DatabaseSync;
   navidrome: NavidromeAdmin;
-  simplex: Pick<SimplexClient, "createInviteLink">;
   alerts: Pick<AdminAlertDispatcher, "report">;
   geoRanges: IpRange[];
   linkIssueQueue: { run<T>(task: () => Promise<T>): Promise<T> };
@@ -52,7 +49,7 @@ export type PortalWiringDeps = {
     avatar: NonNullable<PortalDeps["avatar"]>;
   };
   uploads: Required<Pick<PortalDeps, "uploadFile" | "uploadStream">>;
-  downloadContext?: DownloadContext;
+  downloadContext?: NonNullable<PortalDeps["download"]>;
   ytdlp: YoutubeClient;
   downloadWorker: Pick<DownloadWorker, "enqueue">;
   notifyMember(memberId: string, text: string): Promise<void>;
@@ -125,24 +122,6 @@ export function createPortalDeps(deps: PortalWiringDeps): PortalDeps {
       }
     }),
     webRegistration: deps.webRegistration,
-    issueInvite: () => deps.linkIssueQueue.run(async () => {
-      try {
-        if (findUsableSimplexLinkRequest(db)) throw new Error("simplex link request pending");
-        const link = await deps.simplex.createInviteLink();
-        issuePortalInvite(db);
-        return link;
-      } catch (err) {
-        alerts.report("参加リンク発行", err);
-        throw err;
-      }
-    }),
-    issueSimplexLink: (memberId) => deps.linkIssueQueue.run(async () => {
-      if (findUsableSimplexLinkRequest(db)) throw new Error("simplex link request pending");
-      if (findUsablePortalInvite(db)) throw new Error("portal invite pending");
-      const link = await deps.simplex.createInviteLink();
-      issueSimplexLinkRequest(db, memberId);
-      return link;
-    }),
     deleteAccount: deps.account.deleteAccount,
     avatar: deps.account.avatar,
     uploadFile: deps.uploads.uploadFile,
